@@ -1,13 +1,19 @@
 package com.alisveris.listem
 
+import android.Manifest
+import android.annotation.SuppressLint
 import android.app.Activity
+import android.content.pm.PackageManager
+import android.net.Uri
+import android.os.Build
+import android.os.PowerManager
+import android.provider.Settings
+import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
-import android.graphics.BitmapFactory
 import android.os.Bundle
 import android.speech.RecognizerIntent
-import android.view.WindowManager
 import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -22,7 +28,6 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -32,10 +37,13 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.displayCutoutPadding
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
@@ -47,25 +55,26 @@ import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
-import androidx.compose.material.icons.rounded.Bolt
 import androidx.compose.material.icons.rounded.Check
-import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.CloudDone
-import androidx.compose.material.icons.rounded.DarkMode
+import androidx.compose.material.icons.rounded.CloudOff
+import androidx.compose.material.icons.rounded.CloudSync
 import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.Group
 import androidx.compose.material.icons.rounded.Inventory2
 import androidx.compose.material.icons.rounded.KeyboardArrowDown
 import androidx.compose.material.icons.rounded.KeyboardArrowUp
-import androidx.compose.material.icons.rounded.LightMode
 import androidx.compose.material.icons.rounded.Mic
 import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material.icons.rounded.PhotoCamera
+import androidx.compose.material.icons.rounded.RestaurantMenu
 import androidx.compose.material.icons.rounded.Restore
-import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.ShoppingCart
 import androidx.compose.material.icons.rounded.Star
 import androidx.compose.material.icons.rounded.SwapVert
+import androidx.compose.material.icons.rounded.Undo
+import androidx.compose.material3.Button
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -78,6 +87,7 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Scaffold
@@ -86,18 +96,21 @@ import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.SnackbarResult
 import androidx.compose.material3.Surface
+import androidx.compose.material3.SwipeToDismissBox
+import androidx.compose.material3.SwipeToDismissBoxValue
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.TopAppBar
-import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.material3.darkColorScheme
-import androidx.compose.material3.lightColorScheme
+import androidx.compose.material3.rememberSwipeToDismissBoxState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -105,7 +118,6 @@ import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
-import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
@@ -120,98 +132,63 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
-import java.io.File
+import androidx.core.content.ContextCompat
+import kotlinx.coroutines.sync.withLock
 import java.util.UUID
 
-private val LightColors = lightColorScheme(
-    primary = Color(0xFF0F766E),
-    onPrimary = Color.White,
-    primaryContainer = Color(0xFFCCFBF1),
-    onPrimaryContainer = Color(0xFF115E59),
-    secondary = Color(0xFFD97706),
-    secondaryContainer = Color(0xFFFEF3C7),
-    onSecondaryContainer = Color(0xFF92400E),
-    background = Color(0xFFF3F6F5),
-    onBackground = Color(0xFF13211E),
-    surface = Color(0xFFFFFFFF),
-    onSurface = Color(0xFF13211E),
-    surfaceVariant = Color(0xFFEBF1EF),
-    onSurfaceVariant = Color(0xFF556863),
-    outline = Color(0xFFD6E0DD),
-    error = Color(0xFFDC2626),
-    errorContainer = Color(0xFFFEE2E2),
-    onErrorContainer = Color(0xFFB91C1C)
-)
-
-private val DarkColors = darkColorScheme(
+private val AmoledColors = darkColorScheme(
     primary = Color(0xFF2DD4BF),
-    onPrimary = Color(0xFF062825),
-    primaryContainer = Color(0xFF133B36),
+    onPrimary = Color(0xFF04221F),
+    primaryContainer = Color(0xFF0E3530),
     onPrimaryContainer = Color(0xFF99F6E4),
     secondary = Color(0xFFFBBF24),
-    secondaryContainer = Color(0xFF422006),
+    onSecondary = Color(0xFF291800),
+    secondaryContainer = Color(0xFF332104),
     onSecondaryContainer = Color(0xFFFDE68A),
-    background = Color(0xFF0D1412),
-    onBackground = Color(0xFFEBF3F0),
-    surface = Color(0xFF16201D),
-    onSurface = Color(0xFFEBF3F0),
-    surfaceVariant = Color(0xFF1E2C28),
-    onSurfaceVariant = Color(0xFF94A8A2),
-    outline = Color(0xFF293B36),
+    background = Color(0xFF000000),
+    onBackground = Color(0xFFF1F5F4),
+    surface = Color(0xFF0B0E0D),
+    onSurface = Color(0xFFF1F5F4),
+    surfaceVariant = Color(0xFF141918),
+    onSurfaceVariant = Color(0xFF94A39F),
+    outline = Color(0xFF232C2A),
     error = Color(0xFFF87171),
-    errorContainer = Color(0xFF3B1A1A),
+    errorContainer = Color(0xFF351313),
     onErrorContainer = Color(0xFFFCA5A5)
 )
 
 class MainActivity : ComponentActivity() {
     private val incomingDeepLink = mutableStateOf<String?>(null)
+    private val incomingListId = mutableStateOf<String?>(null)
+    private val incomingSharedImages = mutableStateOf<List<Uri>>(emptyList())
+    private val incomingSharedText = mutableStateOf<String?>(null)
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         handleIncomingIntent(intent)
         val storage = ShoppingStorage(applicationContext)
+        FamilySyncService.refresh(applicationContext)
+
+        enableEdgeToEdge(
+            statusBarStyle = SystemBarStyle.dark(android.graphics.Color.TRANSPARENT),
+            navigationBarStyle = SystemBarStyle.dark(android.graphics.Color.TRANSPARENT)
+        )
 
         setContent {
-            val systemDark = isSystemInDarkTheme()
             var settings by remember { mutableStateOf(storage.loadSettings()) }
-            val isDark = settings.darkThemeOverride ?: systemDark
 
-            LaunchedEffect(isDark) {
-                this@MainActivity.enableEdgeToEdge(
-                    statusBarStyle = if (isDark) {
-                        SystemBarStyle.dark(android.graphics.Color.TRANSPARENT)
-                    } else {
-                        SystemBarStyle.light(
-                            android.graphics.Color.TRANSPARENT,
-                            android.graphics.Color.TRANSPARENT
-                        )
-                    },
-                    navigationBarStyle = if (isDark) {
-                        SystemBarStyle.dark(android.graphics.Color.TRANSPARENT)
-                    } else {
-                        SystemBarStyle.light(
-                            android.graphics.Color.TRANSPARENT,
-                            android.graphics.Color.TRANSPARENT
-                        )
-                    }
-                )
-            }
-
-            LaunchedEffect(settings.keepScreenOn) {
-                if (settings.keepScreenOn) {
-                    window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
-                } else {
-                    window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
-                }
-            }
-
-            MaterialTheme(colorScheme = if (isDark) DarkColors else LightColors) {
+            MaterialTheme(colorScheme = AmoledColors) {
                 ShoppingAppScreen(
                     storage = storage,
                     settings = settings,
-                    isDark = isDark,
-                    pendingImportPayload = incomingDeepLink.value,
-                    onConsumeImportPayload = { incomingDeepLink.value = null },
+                    pendingDeepLink = incomingDeepLink.value,
+                    onConsumeDeepLink = { incomingDeepLink.value = null },
+                    pendingOpenListId = incomingListId.value,
+                    onConsumeOpenListId = { incomingListId.value = null },
+                    pendingSharedImages = incomingSharedImages.value,
+                    onConsumeSharedImages = { incomingSharedImages.value = emptyList() },
+                    pendingSharedText = incomingSharedText.value,
+                    onConsumeSharedText = { incomingSharedText.value = null },
                     onUpdateSettings = { updated ->
                         settings = updated
                         storage.saveSettings(updated)
@@ -226,46 +203,98 @@ class MainActivity : ComponentActivity() {
         handleIncomingIntent(intent)
     }
 
+    @Suppress("DEPRECATION")
     private fun handleIncomingIntent(intent: Intent?) {
-        val data = intent?.data ?: return
-        if (data.scheme == "alisverislistem" && data.host == "import") {
+        if (intent == null) return
+        val extraList = intent.getStringExtra(FamilySyncService.EXTRA_LIST_ID)
+        if (!extraList.isNullOrBlank()) {
+            incomingListId.value = extraList
+        }
+
+        val mime = intent.type.orEmpty()
+        when (intent.action) {
+            Intent.ACTION_SEND -> {
+                if (mime.startsWith("image/")) {
+                    val uri: Uri? = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                        intent.getParcelableExtra(Intent.EXTRA_STREAM, Uri::class.java)
+                    } else {
+                        intent.getParcelableExtra(Intent.EXTRA_STREAM)
+                    }
+                    if (uri != null) {
+                        incomingSharedImages.value = listOf(uri)
+                        return
+                    }
+                } else if (mime.startsWith("text/")) {
+                    val sharedTxt = intent.getStringExtra(Intent.EXTRA_TEXT)
+                    if (!sharedTxt.isNullOrBlank()) {
+                        incomingSharedText.value = sharedTxt
+                        return
+                    }
+                }
+            }
+            Intent.ACTION_SEND_MULTIPLE -> {
+                if (mime.startsWith("image/")) {
+                    val uris: List<Uri> = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                        intent.getParcelableArrayListExtra(Intent.EXTRA_STREAM, Uri::class.java).orEmpty()
+                    } else {
+                        intent.getParcelableArrayListExtra<Uri>(Intent.EXTRA_STREAM).orEmpty()
+                    }
+                    if (uris.isNotEmpty()) {
+                        incomingSharedImages.value = uris.take(RecipeOcrManager.MAX_RECIPE_SCREENSHOTS)
+                        return
+                    }
+                }
+            }
+        }
+
+        val data = intent.data ?: return
+        if (data.scheme == "alisverislistem" && (data.host == "import" || data.host == "room")) {
             incomingDeepLink.value = data.toString()
         }
     }
 }
 
+@SuppressLint("BatteryLife")
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun ShoppingAppScreen(
     storage: ShoppingStorage,
     settings: AppSettings,
-    isDark: Boolean,
-    pendingImportPayload: String?,
-    onConsumeImportPayload: () -> Unit,
+    pendingDeepLink: String?,
+    onConsumeDeepLink: () -> Unit,
+    pendingOpenListId: String?,
+    onConsumeOpenListId: () -> Unit,
+    pendingSharedImages: List<Uri>,
+    onConsumeSharedImages: () -> Unit,
+    pendingSharedText: String?,
+    onConsumeSharedText: () -> Unit,
     onUpdateSettings: (AppSettings) -> Unit
 ) {
     val context = LocalContext.current
     val haptic = LocalHapticFeedback.current
     val scope = rememberCoroutineScope()
     val snackbarHostState = remember { SnackbarHostState() }
+    val deviceId = remember { storage.getOrCreateDeviceId() }
 
     var lists by remember { mutableStateOf(storage.loadLists()) }
     var history by remember { mutableStateOf(storage.loadHistory()) }
+    var customRecipes by remember { mutableStateOf(storage.loadCustomRecipes()) }
     var activeListId by remember {
         mutableStateOf(
             settings.activeListId.takeIf { id -> lists.any { it.id == id } } ?: lists.first().id
         )
     }
 
+    val latestLists by rememberUpdatedState(lists)
+    val latestActiveListId by rememberUpdatedState(activeListId)
+    val latestSettings by rememberUpdatedState(settings)
+
     val activeList = remember(lists, activeListId) {
         lists.firstOrNull { it.id == activeListId } ?: lists.first()
     }
 
     var activeFilter by remember { mutableStateOf("all") }
-    var searchOpen by remember { mutableStateOf(false) }
-    var searchQuery by remember { mutableStateOf("") }
     var doneExpanded by remember { mutableStateOf(true) }
-    var collapsedAisles by remember { mutableStateOf(setOf<String>()) }
 
     var inputName by remember { mutableStateOf("") }
     var inputUnit by remember { mutableStateOf("") }
@@ -278,7 +307,48 @@ private fun ShoppingAppScreen(
     var showSortSheet by remember { mutableStateOf(false) }
     var showFamilySheet by remember { mutableStateOf(false) }
     var editingItem by remember { mutableStateOf<ShoppingItem?>(null) }
-    var isSyncing by remember { mutableStateOf(false) }
+    var photoGallery by remember { mutableStateOf<PhotoGalleryState?>(null) }
+    var pantryInitialTab by remember { mutableIntStateOf(0) }
+    var isScanningRecipeOcr by remember { mutableStateOf(false) }
+    var ocrProgressText by remember { mutableStateOf("") }
+    var pendingRecipeDraft by remember { mutableStateOf<OcrRecipeDraft?>(null) }
+    var editingCustomRecipeId by remember { mutableStateOf<String?>(null) }
+    var unsavedDraftPhotos by remember { mutableStateOf(setOf<String>()) }
+    val deviceProfile = remember { DeviceOptimizer.detect(context) }
+
+    val busRoomStates by SyncEventBus.roomStates.collectAsState()
+    val busLastErrors by SyncEventBus.lastErrors.collectAsState()
+    val serviceRunning by SyncEventBus.serviceRunning.collectAsState()
+
+    val syncState = if (activeList.roomCode.isBlank()) {
+        SyncState.IDLE
+    } else {
+        busRoomStates[activeList.id] ?: SyncState.CONNECTED
+    }
+    val syncError = busLastErrors[activeList.id]
+
+    fun checkNotifGranted(): Boolean {
+        return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED
+        } else true
+    }
+
+    fun checkBatteryOptimized(): Boolean {
+        val pm = context.getSystemService(Context.POWER_SERVICE) as? PowerManager ?: return false
+        return !pm.isIgnoringBatteryOptimizations(context.packageName)
+    }
+
+    var notifPermissionGranted by remember { mutableStateOf(checkNotifGranted()) }
+    var batteryOptimized by remember { mutableStateOf(checkBatteryOptimized()) }
+
+    val notifPermissionLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestPermission()
+    ) { granted ->
+        notifPermissionGranted = granted
+        if (granted) {
+            FamilySyncService.refresh(context)
+        }
+    }
 
     fun showMessage(msg: String) {
         scope.launch {
@@ -287,34 +357,117 @@ private fun ShoppingAppScreen(
         }
     }
 
-    fun persistLists(updated: List<ShoppingListModel>, triggerCloudPush: Boolean = true) {
+    fun requestNotifPermissionIfNeeded() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && !checkNotifGranted()) {
+            notifPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+        }
+    }
+
+    fun openBatteryOptimizationDialog() {
+        try {
+            val intent = Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS).apply {
+                data = Uri.parse("package:${context.packageName}")
+            }
+            context.startActivity(intent)
+        } catch (_: Exception) {
+            try {
+                context.startActivity(Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS))
+            } catch (_: Exception) {
+                showMessage("Pil ayarları açılamadı; Ayarlar → Uygulamalar'dan izin verebilirsin.")
+            }
+        }
+    }
+
+    fun runLiveSync(
+        targetListId: String,
+        pushLocalChanges: Boolean,
+        silent: Boolean,
+        actionText: String = "",
+        isPing: Boolean = false
+    ) {
+        scope.launch {
+            SyncEventBus.storageMutex.withLock {
+                val target = latestLists.firstOrNull { it.id == targetListId } ?: return@withLock
+                if (target.roomCode.isBlank()) {
+                    SyncEventBus.clearRoomState(targetListId)
+                    return@withLock
+                }
+                SyncEventBus.updateRoomState(targetListId, SyncState.SYNCING, null)
+                val res = FamilySyncManager.syncRoom(
+                    localList = target,
+                    firebaseUrl = latestSettings.firebaseUrl,
+                    deviceId = deviceId,
+                    actorName = latestSettings.memberName,
+                    pushLocalChanges = pushLocalChanges,
+                    actionText = actionText,
+                    isPing = isPing
+                )
+                res.onSuccess { report ->
+                    val updatedAll = latestLists.map {
+                        if (it.id == targetListId) report.mergedList else it
+                    }
+                    lists = updatedAll
+                    storage.saveLists(updatedAll)
+                    SyncEventBus.updateRoomState(targetListId, SyncState.CONNECTED, null)
+                    if (!silent) {
+                        if (isPing) {
+                            showMessage("Aileye bildirim gönderildi!")
+                        } else {
+                            val parts = buildList {
+                                if (report.addedCount > 0) add("${report.addedCount} yeni")
+                                if (report.updatedCount > 0) add("${report.updatedCount} güncel")
+                                if (report.removedCount > 0) add("${report.removedCount} silindi")
+                            }
+                            val detail = if (parts.isEmpty()) "Güncel" else parts.joinToString(", ")
+                            showMessage("Aile odası eşitlendi ($detail)")
+                        }
+                    }
+                }.onFailure { err ->
+                    val errMsg = err.message ?: "Bağlantı kurulamadı"
+                    SyncEventBus.updateRoomState(targetListId, SyncState.ERROR, errMsg)
+                    if (!silent) {
+                        showMessage("Aile sunucusu hatası: $errMsg")
+                    }
+                }
+            }
+        }
+    }
+
+    fun persistLists(
+        updated: List<ShoppingListModel>,
+        triggerCloudPush: Boolean = true,
+        actionText: String = ""
+    ) {
         val safeLists = updated.ifEmpty {
             listOf(ShoppingListModel("list_main", "Haftalık Market", "🛒"))
         }
         lists = safeLists
-        storage.saveLists(safeLists)
+        scope.launch {
+            SyncEventBus.storageMutex.withLock {
+                storage.saveLists(safeLists)
+            }
+        }
         if (safeLists.none { it.id == activeListId }) {
             activeListId = safeLists.first().id
             onUpdateSettings(settings.copy(activeListId = activeListId))
         }
         if (triggerCloudPush) {
             val cur = safeLists.firstOrNull { it.id == activeListId }
-            if (cur != null && cur.roomCode.isNotBlank() && settings.firebaseUrl.startsWith("https://")) {
-                scope.launch {
-                    FamilySyncManager.pushToLiveRoom(settings.firebaseUrl, cur.roomCode, cur)
-                }
+            if (cur != null && cur.roomCode.isNotBlank()) {
+                runLiveSync(cur.id, pushLocalChanges = true, silent = true, actionText = actionText)
             }
         }
     }
 
     fun updateActiveList(
         triggerCloudPush: Boolean = true,
+        actionText: String = "",
         transform: (ShoppingListModel) -> ShoppingListModel
     ) {
-        val updated = lists.map {
-            if (it.id == activeList.id) transform(it).copy(updatedAt = System.currentTimeMillis()) else it
+        val updated = latestLists.map {
+            if (it.id == latestActiveListId) transform(it).copy(updatedAt = System.currentTimeMillis()) else it
         }
-        persistLists(updated, triggerCloudPush)
+        persistLists(updated, triggerCloudPush, actionText)
     }
 
     fun showUndoSnackbar(message: String, previousLists: List<ShoppingListModel>) {
@@ -326,9 +479,33 @@ private fun ShoppingAppScreen(
                 duration = SnackbarDuration.Short
             )
             if (result == SnackbarResult.ActionPerformed) {
-                persistLists(previousLists)
+                val now = System.currentTimeMillis()
+                val bumped = previousLists.map { list ->
+                    if (list.id == latestActiveListId) {
+                        list.copy(
+                            items = list.items.map { it.copy(updatedAt = now) },
+                            updatedAt = now
+                        )
+                    } else list
+                }
+                persistLists(bumped, triggerCloudPush = true, actionText = "Son işlemi geri aldı")
             }
         }
+    }
+
+    fun deleteItemsFromActive(idsToDelete: Set<String>, toastLabel: String, actionText: String = "") {
+        if (idsToDelete.isEmpty()) return
+        val prev = latestLists
+        val now = System.currentTimeMillis()
+        updateActiveList(actionText = actionText.ifBlank { toastLabel }) { list ->
+            val newDeleted = list.deletedIds.toMutableMap()
+            idsToDelete.forEach { newDeleted[it] = now }
+            list.copy(
+                items = list.items.filterNot { it.id in idsToDelete },
+                deletedIds = newDeleted
+            )
+        }
+        showUndoSnackbar(toastLabel, prev)
     }
 
     fun addParsedItems(entries: List<ParsedEntry>) {
@@ -346,14 +523,23 @@ private fun ShoppingAppScreen(
                 note = entry.note,
                 urgent = false,
                 done = false,
-                addedBy = settings.memberName.trim(),
+                addedBy = latestSettings.memberName.trim(),
                 createdAt = now + idx,
                 updatedAt = now + idx
             )
         }
         history = currentHistory
-        updateActiveList { list ->
-            // If an identical pending item exists, bump quantity instead of duplicating
+
+        val actionSummary = if (entries.size == 1) {
+            val e = entries.first()
+            val amt = if (e.unit.isNotBlank()) " (${e.qty} ${e.unit})" else if (e.qty > 1) " (${e.qty}x)" else ""
+            "${e.name}$amt ekledi"
+        } else {
+            val preview = entries.take(3).joinToString(", ") { it.name }
+            "$preview (${entries.size} ürün) ekledi"
+        }
+
+        updateActiveList(actionText = actionSummary) { list ->
             val mutable = list.items.toMutableList()
             newItems.forEach { fresh ->
                 val dupIdx = mutable.indexOfFirst {
@@ -389,61 +575,184 @@ private fun ShoppingAppScreen(
         inputUnit = ""
     }
 
+    fun connectToRoom(code: String, useCustomFb: Boolean, fbUrl: String) {
+        val cleanCode = FamilySyncManager.normalizeRoomCode(code)
+        if (cleanCode.length < 4) {
+            showMessage("Oda kodu en az 4 karakter olmalı.")
+            return
+        }
+        requestNotifPermissionIfNeeded()
+        if (useCustomFb) {
+            onUpdateSettings(latestSettings.copy(firebaseUrl = fbUrl.trim()))
+        }
+        val updated = latestLists.map {
+            if (it.id == latestActiveListId) {
+                it.copy(roomCode = cleanCode, useCustomFirebase = useCustomFb, updatedAt = System.currentTimeMillis())
+            } else it
+        }
+        lists = updated
+        storage.saveLists(updated)
+        FamilySyncService.refresh(context)
+        runLiveSync(latestActiveListId, pushLocalChanges = true, silent = false)
+    }
+
     fun importFamilyPayload(rawText: String) {
+        val roomCodeFound = FamilySyncManager.extractRoomCodeFromText(rawText)
+        if (roomCodeFound != null && roomCodeFound.length >= 4 && !rawText.contains("ALISVERIS2:")) {
+            connectToRoom(roomCodeFound, useCustomFb = false, fbUrl = "")
+            return
+        }
         val decoded = FamilySyncManager.decodeFromText(rawText)
         decoded.onSuccess { incoming ->
-            val report = FamilySyncManager.mergeLists(activeList, incoming)
-            updateActiveList { report.mergedList }
-            showMessage("Aile listesi birleştirildi: ${report.addedCount} yeni, ${report.updatedCount} güncellendi")
+            val cur = latestLists.firstOrNull { it.id == latestActiveListId } ?: return@onSuccess
+            val report = FamilySyncManager.mergeLists(cur, incoming)
+            updateActiveList(actionText = "Paylaşılan listeyi birleştirdi") { report.mergedList }
+            showMessage("Liste birleştirildi: ${report.addedCount} yeni, ${report.updatedCount} güncel")
         }.onFailure { err ->
             showMessage(err.message ?: "Paylaşım kodu okunamadı.")
         }
     }
 
-    fun syncLiveRoomNow(silent: Boolean = false) {
-        val code = activeList.roomCode
-        val url = settings.firebaseUrl
-        if (code.isBlank() || !url.startsWith("https://")) return
+    // Listen to instant updates pushed by Always-On FamilySyncService
+    LaunchedEffect(Unit) {
+        SyncEventBus.listsChanged.collect {
+            SyncEventBus.storageMutex.withLock {
+                lists = storage.loadLists()
+            }
+        }
+    }
+
+    // Refresh permission / battery flags when opening Family sheet
+    LaunchedEffect(showFamilySheet) {
+        if (showFamilySheet) {
+            notifPermissionGranted = checkNotifGranted()
+            batteryOptimized = checkBatteryOptimized()
+        }
+    }
+
+    // Open target list when tapping a family notification
+    LaunchedEffect(pendingOpenListId) {
+        if (!pendingOpenListId.isNullOrBlank()) {
+            if (latestLists.any { it.id == pendingOpenListId }) {
+                activeListId = pendingOpenListId
+                activeFilter = "all"
+                onUpdateSettings(latestSettings.copy(activeListId = pendingOpenListId))
+            }
+            onConsumeOpenListId()
+        }
+    }
+
+    fun processRecipeScreenshotUris(uris: List<Uri>) {
+        if (uris.isEmpty()) return
         scope.launch {
-            isSyncing = true
-            val pull = FamilySyncManager.pullFromLiveRoom(url, code)
-            pull.onSuccess { remote ->
-                if (remote == null) {
-                    FamilySyncManager.pushToLiveRoom(url, code, activeList)
-                    if (!silent) showMessage("Aile odası ($code) oluşturuldu ve senkronize edildi.")
-                } else {
-                    val report = FamilySyncManager.mergeLists(activeList, remote)
-                    val changed = report.addedCount > 0 || report.updatedCount > 0
-                    if (changed) {
-                        updateActiveList(triggerCloudPush = false) { report.mergedList }
-                    }
-                    FamilySyncManager.pushToLiveRoom(url, code, report.mergedList)
-                    if (!silent) {
-                        showMessage("Eşitlendi (${report.addedCount} yeni, ${report.updatedCount} güncel)")
-                    }
+            isScanningRecipeOcr = true
+            ocrProgressText = if (uris.size > 1) "Ekran görüntüleri okunuyor (1 / ${uris.size})..." else "Ekran görüntüsü okunuyor..."
+            editingCustomRecipeId = null
+            val res = RecipeOcrManager.extractDraftFromScreenshots(
+                context = context,
+                storage = storage,
+                uris = uris,
+                history = history,
+                onProgress = { cur, total ->
+                    ocrProgressText = if (total > 1) "Ekran görüntüleri okunuyor ($cur / $total)..." else "Ekran görüntüsü okunuyor..."
                 }
-            }.onFailure {
-                if (!silent) showMessage("Eşitleme hatası: ${it.message}")
+            )
+            isScanningRecipeOcr = false
+            ocrProgressText = ""
+            res.onSuccess { draft ->
+                unsavedDraftPhotos = draft.screenshotPaths.toSet()
+                pendingRecipeDraft = draft
+            }.onFailure { err ->
+                showMessage("Tarif okunamadı: ${err.message}")
             }
-            isSyncing = false
         }
     }
 
-    // Handle incoming deep link automatically
-    LaunchedEffect(pendingImportPayload) {
-        if (!pendingImportPayload.isNullOrBlank()) {
-            importFamilyPayload(pendingImportPayload)
-            onConsumeImportPayload()
+    fun appendScreenshotsToCurrentDraft(newUris: List<Uri>) {
+        val current = pendingRecipeDraft ?: return
+        if (newUris.isEmpty()) return
+        scope.launch {
+            isScanningRecipeOcr = true
+            ocrProgressText = "Ek görseller taranıyor (1 / ${newUris.size})..."
+            val res = RecipeOcrManager.appendScreenshotsToDraft(
+                context = context,
+                storage = storage,
+                currentDraft = current,
+                newUris = newUris,
+                history = history,
+                onProgress = { cur, total ->
+                    ocrProgressText = "Ek görseller taranıyor ($cur / $total)..."
+                }
+            )
+            isScanningRecipeOcr = false
+            ocrProgressText = ""
+            res.onSuccess { (updatedDraft, newlyAddedPaths) ->
+                unsavedDraftPhotos = unsavedDraftPhotos + newlyAddedPaths
+                pendingRecipeDraft = updatedDraft
+                showMessage("${newlyAddedPaths.size} ek SS tarife eklendi ve okundu")
+            }.onFailure { err ->
+                showMessage(err.message ?: "Ek görseller okunamadı")
+            }
         }
     }
 
-    // Automatic background live polling every 10s when list is connected to a Live Family Room
-    LaunchedEffect(activeList.id, activeList.roomCode, settings.firebaseUrl) {
-        if (activeList.roomCode.isNotBlank() && settings.firebaseUrl.startsWith("https://")) {
-            while (true) {
-                delay(10_000L)
-                syncLiveRoomNow(silent = true)
+    // Handle incoming deep links
+    LaunchedEffect(pendingDeepLink) {
+        if (!pendingDeepLink.isNullOrBlank()) {
+            importFamilyPayload(pendingDeepLink)
+            onConsumeDeepLink()
+        }
+    }
+
+    // Handle 1 or multiple (2-3+) Instagram screenshots shared via Android Share Sheet
+    LaunchedEffect(pendingSharedImages) {
+        if (pendingSharedImages.isNotEmpty()) {
+            val batch = pendingSharedImages
+            onConsumeSharedImages()
+            val openDraft = pendingRecipeDraft
+            if (openDraft != null) {
+                appendScreenshotsToCurrentDraft(batch)
+            } else {
+                processRecipeScreenshotUris(batch)
             }
+        }
+    }
+
+    // Handle shared text (either Family Room/List code OR Instagram recipe caption)
+    LaunchedEffect(pendingSharedText) {
+        if (!pendingSharedText.isNullOrBlank()) {
+            val txt = pendingSharedText
+            onConsumeSharedText()
+            val isRoomOrList = txt.contains("ALISVERIS2:") ||
+                txt.contains("alisverislistem://") ||
+                FamilySyncManager.extractRoomCodeFromText(txt) != null
+            if (isRoomOrList) {
+                importFamilyPayload(txt)
+            } else {
+                editingCustomRecipeId = null
+                pendingRecipeDraft = RecipeOcrManager.parseRecipeText(
+                    rawText = txt,
+                    screenshotPaths = emptyList(),
+                    sourceTag = "Paylaşılan Tarif",
+                    history = history
+                )
+            }
+        }
+    }
+
+    // Start/reconcile Always-On Service, or fallback to foreground 5s polling if background mode is OFF
+    LaunchedEffect(activeList.id, activeList.roomCode, activeList.useCustomFirebase, settings.firebaseUrl, settings.backgroundSyncEnabled) {
+        FamilySyncService.refresh(context)
+        if (activeList.roomCode.isNotBlank()) {
+            if (!settings.backgroundSyncEnabled) {
+                runLiveSync(activeList.id, pushLocalChanges = false, silent = true)
+                while (true) {
+                    delay(5_000L)
+                    runLiveSync(activeList.id, pushLocalChanges = false, silent = true)
+                }
+            }
+        } else {
+            SyncEventBus.clearRoomState(activeList.id)
         }
     }
 
@@ -471,6 +780,24 @@ private fun ShoppingAppScreen(
                     inputName = spoken
                 }
             }
+        }
+    }
+
+    // Multi-photo picker for importing 1 or 2-3+ Instagram screenshots into a single recipe
+    val recipeScreenshotPickerLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.PickMultipleVisualMedia(RecipeOcrManager.MAX_RECIPE_SCREENSHOTS)
+    ) { uris ->
+        if (uris.isNotEmpty()) {
+            processRecipeScreenshotUris(uris)
+        }
+    }
+
+    // Multi-photo picker for appending additional screenshots to an already-open recipe draft
+    val appendRecipeScreenshotsLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.PickMultipleVisualMedia(RecipeOcrManager.MAX_RECIPE_SCREENSHOTS)
+    ) { uris ->
+        if (uris.isNotEmpty()) {
+            appendScreenshotsToCurrentDraft(uris)
         }
     }
 
@@ -508,22 +835,15 @@ private fun ShoppingAppScreen(
         SmartCatalog.suggestItems(inputName, history, existingPendingNames)
     }
 
-    val orderedCategories = remember(settings.aisleOrder) {
-        SmartCatalog.orderedCategories(settings.aisleOrder)
-    }
+    val categories = SmartCatalog.defaultCategories
 
-    val filteredItems = remember(activeList.items, activeFilter, searchQuery) {
-        val byCat = if (activeFilter == "all") activeList.items else activeList.items.filter { it.categoryId == activeFilter }
-        val q = searchQuery.trim().lowercase(SmartCatalog.trLocale)
-        if (q.isEmpty()) byCat else byCat.filter {
-            it.name.lowercase(SmartCatalog.trLocale).contains(q) ||
-                it.note.lowercase(SmartCatalog.trLocale).contains(q)
-        }
+    val filteredItems = remember(activeList.items, activeFilter) {
+        if (activeFilter == "all") activeList.items
+        else activeList.items.filter { it.categoryId == activeFilter }
     }
 
     fun sortPending(raw: List<ShoppingItem>): List<ShoppingItem> {
         return when (settings.sortMode) {
-            SortMode.AISLE -> raw.sortedWith(compareByDescending<ShoppingItem> { it.urgent }.thenByDescending { it.createdAt })
             SortMode.URGENT -> raw.sortedWith(compareByDescending<ShoppingItem> { it.urgent }.thenByDescending { it.createdAt })
             SortMode.NEWEST -> raw.sortedByDescending { it.createdAt }
             SortMode.ALPHA -> raw.sortedBy { it.name.lowercase(SmartCatalog.trLocale) }
@@ -545,216 +865,197 @@ private fun ShoppingAppScreen(
                 modifier = Modifier
                     .fillMaxWidth()
                     .background(MaterialTheme.colorScheme.background)
+                    .statusBarsPadding()
+                    .displayCutoutPadding()
             ) {
-                TopAppBar(
-                    colors = TopAppBarDefaults.topAppBarColors(
-                        containerColor = MaterialTheme.colorScheme.background,
-                        titleContentColor = MaterialTheme.colorScheme.onBackground
-                    ),
-                    title = {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = 64.dp)
+                        .padding(start = 12.dp, end = 4.dp, top = 8.dp, bottom = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    // Left title block — wraps smoothly onto next line when list name is long
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier
+                            .weight(1f)
+                            .clip(RoundedCornerShape(12.dp))
+                            .clickable { showListSwitcher = true }
+                            .padding(end = 6.dp, top = 2.dp, bottom = 2.dp)
+                    ) {
+                        Box(
                             modifier = Modifier
-                                .clip(RoundedCornerShape(12.dp))
-                                .clickable { showListSwitcher = true }
-                                .padding(end = 6.dp, top = 2.dp, bottom = 2.dp)
+                                .size(38.dp)
+                                .clip(RoundedCornerShape(11.dp))
+                                .background(MaterialTheme.colorScheme.primaryContainer),
+                            contentAlignment = Alignment.Center
                         ) {
-                            Box(
-                                modifier = Modifier
-                                    .size(36.dp)
-                                    .clip(RoundedCornerShape(10.dp))
-                                    .background(MaterialTheme.colorScheme.primaryContainer),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                Text(activeList.emoji, fontSize = 19.sp)
+                            Text(activeList.emoji, fontSize = 20.sp)
+                        }
+                        Spacer(Modifier.width(9.dp))
+                        Column(modifier = Modifier.weight(1f)) {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Text(
+                                    text = activeList.name,
+                                    fontSize = 17.sp,
+                                    lineHeight = 20.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    softWrap = true,
+                                    maxLines = 3,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.weight(1f, fill = false)
+                                )
+                                Icon(
+                                    imageVector = Icons.Rounded.KeyboardArrowDown,
+                                    contentDescription = "Liste değiştir",
+                                    modifier = Modifier.size(18.dp)
+                                )
                             }
-                            Spacer(Modifier.width(9.dp))
-                            Column {
-                                Row(verticalAlignment = Alignment.CenterVertically) {
-                                    Text(
-                                        text = activeList.name,
-                                        fontSize = 17.sp,
-                                        fontWeight = FontWeight.Bold,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis
-                                    )
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Text(
+                                    text = if (totalCount == 0) "Liste boş" else "$doneCount / $totalCount alındı",
+                                    fontSize = 11.sp,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                                if (activeList.roomCode.isNotBlank()) {
+                                    Spacer(Modifier.width(6.dp))
                                     Icon(
-                                        imageVector = Icons.Rounded.KeyboardArrowDown,
-                                        contentDescription = "Liste değiştir",
-                                        modifier = Modifier.size(18.dp)
+                                        imageVector = when (syncState) {
+                                            SyncState.SYNCING -> Icons.Rounded.CloudSync
+                                            SyncState.ERROR -> Icons.Rounded.CloudOff
+                                            else -> Icons.Rounded.CloudDone
+                                        },
+                                        contentDescription = "Canlı oda",
+                                        tint = when (syncState) {
+                                            SyncState.ERROR -> MaterialTheme.colorScheme.error
+                                            SyncState.SYNCING -> MaterialTheme.colorScheme.secondary
+                                            else -> MaterialTheme.colorScheme.primary
+                                        },
+                                        modifier = Modifier.size(13.dp)
                                     )
-                                }
-                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    Spacer(Modifier.width(3.dp))
                                     Text(
-                                        text = if (totalCount == 0) "Liste boş" else "$doneCount / $totalCount alındı",
-                                        fontSize = 11.sp,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                        text = activeList.roomCode,
+                                        fontSize = 10.sp,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = if (syncState == SyncState.ERROR) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary
                                     )
-                                    if (activeList.roomCode.isNotBlank()) {
-                                        Spacer(Modifier.width(6.dp))
-                                        Icon(
-                                            imageVector = Icons.Rounded.CloudDone,
-                                            contentDescription = "Canlı oda",
-                                            tint = MaterialTheme.colorScheme.primary,
-                                            modifier = Modifier.size(13.dp)
-                                        )
-                                    }
                                 }
-                            }
-                        }
-                    },
-                    actions = {
-                        // ONE-TAP FULL LIST SCREENSHOT & SHARE BUTTON
-                        IconButton(
-                            onClick = {
-                                val res = ListImageRenderer.shareFullListScreenshot(
-                                    context = context,
-                                    list = activeList,
-                                    aisleOrder = settings.aisleOrder,
-                                    darkMode = isDark,
-                                    includeDone = true
-                                )
-                                res.onFailure { showMessage("Görüntü oluşturulamadı: ${it.message}") }
-                            }
-                        ) {
-                            Icon(
-                                imageVector = Icons.Rounded.PhotoCamera,
-                                contentDescription = "Tüm listenin ekran görüntüsünü paylaş",
-                                tint = MaterialTheme.colorScheme.primary
-                            )
-                        }
-
-                        // FAMILY SHARE & SYNC BUTTON
-                        IconButton(onClick = { showFamilySheet = true }) {
-                            Icon(
-                                imageVector = Icons.Rounded.Group,
-                                contentDescription = "Aile paylaşımı"
-                            )
-                        }
-
-                        // SHOPPING MODE (KEEP SCREEN ON) TOGGLE
-                        IconButton(
-                            onClick = {
-                                val next = !settings.keepScreenOn
-                                onUpdateSettings(settings.copy(keepScreenOn = next))
-                                showMessage(if (next) "Alışveriş modu açık (ekran kapanmaz)" else "Alışveriş modu kapalı")
-                            }
-                        ) {
-                            Icon(
-                                imageVector = Icons.Rounded.Bolt,
-                                contentDescription = "Ekranı açık tut",
-                                tint = if (settings.keepScreenOn) MaterialTheme.colorScheme.secondary else MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        }
-
-                        // MORE MENU
-                        Box {
-                            IconButton(onClick = { topMenuOpen = true }) {
-                                Icon(Icons.Rounded.MoreVert, contentDescription = "Seçenekler")
-                            }
-                            DropdownMenu(
-                                expanded = topMenuOpen,
-                                onDismissRequest = { topMenuOpen = false }
-                            ) {
-                                DropdownMenuItem(
-                                    text = { Text(if (searchOpen) "Aramayı kapat" else "Listede ara") },
-                                    leadingIcon = { Icon(Icons.Rounded.Search, contentDescription = null) },
-                                    onClick = {
-                                        topMenuOpen = false
-                                        searchOpen = !searchOpen
-                                        if (!searchOpen) searchQuery = ""
-                                    }
-                                )
-                                DropdownMenuItem(
-                                    text = { Text("Sık alınanlar & Katalog") },
-                                    leadingIcon = { Icon(Icons.Rounded.Inventory2, contentDescription = null) },
-                                    onClick = {
-                                        topMenuOpen = false
-                                        showPantrySheet = true
-                                    }
-                                )
-                                DropdownMenuItem(
-                                    text = { Text("Sıralama & Reyon düzeni") },
-                                    leadingIcon = { Icon(Icons.Rounded.SwapVert, contentDescription = null) },
-                                    onClick = {
-                                        topMenuOpen = false
-                                        showSortSheet = true
-                                    }
-                                )
-                                DropdownMenuItem(
-                                    text = { Text(if (isDark) "Aydınlık tema" else "Koyu tema") },
-                                    leadingIcon = {
-                                        Icon(
-                                            if (isDark) Icons.Rounded.LightMode else Icons.Rounded.DarkMode,
-                                            contentDescription = null
-                                        )
-                                    },
-                                    onClick = {
-                                        topMenuOpen = false
-                                        onUpdateSettings(settings.copy(darkThemeOverride = !isDark))
-                                    }
-                                )
-                                HorizontalDivider()
-                                DropdownMenuItem(
-                                    text = { Text("Tüm işaretleri kaldır (Tekrar kullan)") },
-                                    leadingIcon = { Icon(Icons.Rounded.Restore, contentDescription = null) },
-                                    enabled = doneCount > 0,
-                                    onClick = {
-                                        topMenuOpen = false
-                                        val prev = lists
-                                        updateActiveList { list ->
-                                            list.copy(items = list.items.map {
-                                                it.copy(done = false, updatedAt = System.currentTimeMillis())
-                                            })
-                                        }
-                                        showUndoSnackbar("Liste yeni alışverişe hazırlandı", prev)
-                                    }
-                                )
-                                DropdownMenuItem(
-                                    text = { Text("Alınanları temizle") },
-                                    enabled = doneCount > 0,
-                                    onClick = {
-                                        topMenuOpen = false
-                                        val prev = lists
-                                        updateActiveList { list -> list.copy(items = list.items.filterNot { it.done }) }
-                                        showUndoSnackbar("$doneCount alınan ürün temizlendi", prev)
-                                    }
-                                )
-                                DropdownMenuItem(
-                                    text = { Text("Tüm listeyi temizle", color = MaterialTheme.colorScheme.error) },
-                                    enabled = activeList.items.isNotEmpty(),
-                                    onClick = {
-                                        topMenuOpen = false
-                                        val prev = lists
-                                        updateActiveList { list -> list.copy(items = emptyList()) }
-                                        showUndoSnackbar("Liste temizlendi", prev)
-                                    }
-                                )
                             }
                         }
                     }
-                )
 
-                // Optional inline search bar
-                AnimatedVisibility(visible = searchOpen) {
-                    OutlinedTextField(
-                        value = searchQuery,
-                        onValueChange = { searchQuery = it },
-                        placeholder = { Text("Listede ürün veya not ara...") },
-                        singleLine = true,
-                        leadingIcon = { Icon(Icons.Rounded.Search, contentDescription = null) },
-                        trailingIcon = {
-                            IconButton(onClick = {
-                                if (searchQuery.isNotEmpty()) searchQuery = "" else searchOpen = false
-                            }) {
-                                Icon(Icons.Rounded.Close, contentDescription = "Kapat")
-                            }
-                        },
-                        shape = RoundedCornerShape(14.dp),
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 16.dp, vertical = 4.dp)
-                    )
+                    // 1-Tap Full-List Screenshot & Share
+                    IconButton(
+                        modifier = Modifier.size(44.dp),
+                        onClick = {
+                            val res = ListImageRenderer.shareFullListScreenshot(
+                                context = context,
+                                list = activeList,
+                                sortMode = settings.sortMode,
+                                includeDone = true
+                            )
+                            res.onFailure { showMessage("Görüntü oluşturulamadı: ${it.message}") }
+                        }
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.PhotoCamera,
+                            contentDescription = "Tüm listenin ekran görüntüsünü paylaş",
+                            tint = MaterialTheme.colorScheme.primary
+                        )
+                    }
+
+                    // Family Server & Share
+                    IconButton(
+                        modifier = Modifier.size(44.dp),
+                        onClick = { showFamilySheet = true }
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Group,
+                            contentDescription = "Aile paylaşımı",
+                            tint = if (activeList.roomCode.isNotBlank()) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onBackground
+                        )
+                    }
+
+                    // More Menu (Clean — NO search, NO Katalog, NO light theme)
+                    Box {
+                        IconButton(
+                            modifier = Modifier.size(44.dp),
+                            onClick = { topMenuOpen = true }
+                        ) {
+                            Icon(Icons.Rounded.MoreVert, contentDescription = "Seçenekler")
+                        }
+                        DropdownMenu(
+                            expanded = topMenuOpen,
+                            onDismissRequest = { topMenuOpen = false }
+                        ) {
+                            DropdownMenuItem(
+                                text = { Text("Sıralama") },
+                                leadingIcon = { Icon(Icons.Rounded.SwapVert, contentDescription = null) },
+                                onClick = {
+                                    topMenuOpen = false
+                                    showSortSheet = true
+                                }
+                            )
+                            DropdownMenuItem(
+                                text = { Text("Bu listeyi tarif/şablon yap") },
+                                leadingIcon = { Icon(Icons.Rounded.RestaurantMenu, contentDescription = null) },
+                                enabled = activeList.items.isNotEmpty(),
+                                onClick = {
+                                    topMenuOpen = false
+                                    val newRec = MealRecipe(
+                                        id = "custom_${UUID.randomUUID().toString().take(8)}",
+                                        name = activeList.name,
+                                        emoji = activeList.emoji,
+                                        servings = 2,
+                                        ingredients = activeList.items.map {
+                                            RecipeIngredient(it.name, it.qty, it.unit, it.categoryId, it.note)
+                                        },
+                                        isCustom = true
+                                    )
+                                    val updatedRecs = listOf(newRec) + customRecipes
+                                    customRecipes = updatedRecs
+                                    storage.saveCustomRecipes(updatedRecs)
+                                    showMessage("'${activeList.name}' Tarifler sekmesine kaydedildi")
+                                }
+                            )
+                            HorizontalDivider()
+                            DropdownMenuItem(
+                                text = { Text("Tüm işaretleri kaldır (Tekrar kullan)") },
+                                leadingIcon = { Icon(Icons.Rounded.Restore, contentDescription = null) },
+                                enabled = doneCount > 0,
+                                onClick = {
+                                    topMenuOpen = false
+                                    val prev = latestLists
+                                    updateActiveList { list ->
+                                        list.copy(items = list.items.map {
+                                            it.copy(done = false, updatedAt = System.currentTimeMillis())
+                                        })
+                                    }
+                                    showUndoSnackbar("Liste yeni alışverişe hazırlandı", prev)
+                                }
+                            )
+                            DropdownMenuItem(
+                                text = { Text("Alınanları temizle") },
+                                enabled = doneCount > 0,
+                                onClick = {
+                                    topMenuOpen = false
+                                    val doneIds = activeList.items.filter { it.done }.map { it.id }.toSet()
+                                    deleteItemsFromActive(doneIds, "${doneIds.size} alınan ürün temizlendi")
+                                }
+                            )
+                            DropdownMenuItem(
+                                text = { Text("Tüm listeyi temizle", color = MaterialTheme.colorScheme.error) },
+                                enabled = activeList.items.isNotEmpty(),
+                                onClick = {
+                                    topMenuOpen = false
+                                    val allIds = activeList.items.map { it.id }.toSet()
+                                    deleteItemsFromActive(allIds, "Liste temizlendi")
+                                }
+                            )
+                        }
+                    }
                 }
 
                 LinearProgressIndicator(
@@ -778,7 +1079,7 @@ private fun ShoppingAppScreen(
                 unit = inputUnit,
                 onUnitChange = { inputUnit = it },
                 selectedCatId = if (activeFilter != "all") activeFilter else selectedCatId,
-                categories = orderedCategories,
+                categories = categories,
                 suggestions = suggestions,
                 catMenuOpen = catMenuOpen,
                 onCatMenuChange = { catMenuOpen = it },
@@ -797,14 +1098,17 @@ private fun ShoppingAppScreen(
                         val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
                             putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
                             putExtra(RecognizerIntent.EXTRA_LANGUAGE, "tr-TR")
-                            putExtra(RecognizerIntent.EXTRA_PROMPT, "Örn: 2 kilo domates ve süt")
+                            putExtra(RecognizerIntent.EXTRA_PROMPT, "Örn: iki kilo domates ve süt")
                         }
                         voiceLauncher.launch(intent)
                     } catch (_: Exception) {
                         showMessage("Bu cihazda sesli giriş servisi bulunamadı.")
                     }
                 },
-                onOpenPantry = { showPantrySheet = true },
+                onOpenPantry = {
+                    pantryInitialTab = 1
+                    showPantrySheet = true
+                },
                 onSubmit = { submitInput() }
             )
         }
@@ -820,7 +1124,29 @@ private fun ShoppingAppScreen(
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 val pendingTotal = activeList.items.count { !it.done }
-                item {
+                item(key = "chip_library") {
+                    FilterChip(
+                        selected = false,
+                        onClick = {
+                            pantryInitialTab = 0
+                            showPantrySheet = true
+                        },
+                        label = {
+                            val cnt = customRecipes.size
+                            Text(
+                                text = if (cnt > 0) "📚 Kitaplık ($cnt)" else "📚 Kitaplık",
+                                fontWeight = FontWeight.Bold,
+                                color = MaterialTheme.colorScheme.primary
+                            )
+                        },
+                        border = FilterChipDefaults.filterChipBorder(
+                            enabled = true,
+                            selected = false,
+                            borderColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.65f)
+                        )
+                    )
+                }
+                item(key = "chip_all") {
                     FilterChip(
                         selected = activeFilter == "all",
                         onClick = { activeFilter = "all" },
@@ -836,7 +1162,7 @@ private fun ShoppingAppScreen(
                         )
                     )
                 }
-                items(orderedCategories) { cat ->
+                items(categories) { cat ->
                     val count = activeList.items.count { !it.done && it.categoryId == cat.id }
                     if (count > 0 || activeFilter == cat.id) {
                         FilterChip(
@@ -876,15 +1202,13 @@ private fun ShoppingAppScreen(
                         )
                         Spacer(Modifier.height(10.dp))
                         Text(
-                            text = if (searchQuery.isNotBlank()) "Aramanla eşleşen ürün yok"
-                            else if (activeFilter == "all") "Liste boş"
-                            else "Bu reyonda ürün yok",
+                            text = if (activeFilter == "all") "Liste boş" else "Bu kategoride ürün yok",
                             fontWeight = FontWeight.Bold,
                             fontSize = 17.sp
                         )
                         Spacer(Modifier.height(6.dp))
                         Text(
-                            text = "Aşağıdan '2 kg domates, süt' gibi yazabilir, mikrofonla söyleyebilir veya Sık Alınanlar'dan tek dokunuşla ekleyebilirsin.",
+                            text = "Aşağıdan '2 kg domates, süt' gibi yazabilir, mikrofonla söyleyebilir veya Katalog'dan tarif/ürün seçebilirsin.",
                             fontSize = 13.sp,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
@@ -896,135 +1220,127 @@ private fun ShoppingAppScreen(
                     contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 20.dp),
                     verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    val useAisleGrouping = settings.groupByAisle && settings.sortMode == SortMode.AISLE && activeFilter == "all"
-
-                    if (pendingItems.isNotEmpty()) {
-                        if (useAisleGrouping) {
-                            orderedCategories.forEach { cat ->
-                                val groupItems = pendingItems.filter { it.categoryId == cat.id }
-                                if (groupItems.isNotEmpty()) {
-                                    val isCollapsed = cat.id in collapsedAisles
-                                    item(key = "aisle_${cat.id}") {
-                                        Row(
-                                            modifier = Modifier
-                                                .fillMaxWidth()
-                                                .clip(RoundedCornerShape(8.dp))
-                                                .clickable {
-                                                    collapsedAisles = if (isCollapsed) collapsedAisles - cat.id else collapsedAisles + cat.id
-                                                }
-                                                .padding(top = 8.dp, bottom = 2.dp, start = 2.dp),
-                                            verticalAlignment = Alignment.CenterVertically
-                                        ) {
-                                            Icon(
-                                                imageVector = if (isCollapsed) Icons.Rounded.KeyboardArrowUp else Icons.Rounded.KeyboardArrowDown,
-                                                contentDescription = null,
-                                                tint = MaterialTheme.colorScheme.primary,
-                                                modifier = Modifier.size(18.dp)
-                                            )
-                                            Spacer(Modifier.width(4.dp))
+                    // 100% Completed Celebration Card
+                    if (activeFilter == "all" && totalCount > 0 && pendingItems.isEmpty()) {
+                        item(key = "completed_banner") {
+                            Surface(
+                                shape = RoundedCornerShape(16.dp),
+                                color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.6f),
+                                border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.65f)),
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Column(
+                                    modifier = Modifier.padding(14.dp),
+                                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                                ) {
+                                    Row(verticalAlignment = Alignment.CenterVertically) {
+                                        Icon(
+                                            Icons.Rounded.CheckCircle,
+                                            contentDescription = null,
+                                            tint = MaterialTheme.colorScheme.primary,
+                                            modifier = Modifier.size(24.dp)
+                                        )
+                                        Spacer(Modifier.width(8.dp))
+                                        Column {
+                                            Text("Alışveriş tamamlandı!", fontWeight = FontWeight.Bold, fontSize = 16.sp)
                                             Text(
-                                                text = "${cat.emoji} ${cat.label} (${groupItems.size})",
-                                                fontSize = 13.sp,
-                                                fontWeight = FontWeight.Bold,
-                                                color = MaterialTheme.colorScheme.primary
+                                                "$doneCount ürünün tamamı sepete eklendi.",
+                                                fontSize = 12.sp,
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant
                                             )
                                         }
                                     }
-                                    if (!isCollapsed) {
-                                        items(groupItems, key = { it.id }) { item ->
-                                            ShoppingItemCard(
-                                                item = item,
-                                                showCategoryBadge = false,
-                                                onToggleDone = {
-                                                    haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                                                    updateActiveList { list ->
-                                                        list.copy(items = list.items.map {
-                                                            if (it.id == item.id) it.copy(done = !it.done, updatedAt = System.currentTimeMillis()) else it
-                                                        })
-                                                    }
-                                                },
-                                                onInc = {
-                                                    updateActiveList { list ->
-                                                        list.copy(items = list.items.map {
-                                                            if (it.id == item.id) it.copy(qty = (it.qty + 1).coerceAtMost(999), updatedAt = System.currentTimeMillis()) else it
-                                                        })
-                                                    }
-                                                },
-                                                onDec = {
-                                                    if (item.qty > 1) {
-                                                        updateActiveList { list ->
-                                                            list.copy(items = list.items.map {
-                                                                if (it.id == item.id) it.copy(qty = it.qty - 1, updatedAt = System.currentTimeMillis()) else it
-                                                            })
-                                                        }
-                                                    } else {
-                                                        val prev = lists
-                                                        updateActiveList { list -> list.copy(items = list.items.filterNot { it.id == item.id }) }
-                                                        showUndoSnackbar("'${item.name}' silindi", prev)
-                                                    }
-                                                },
-                                                onDelete = {
-                                                    val prev = lists
-                                                    updateActiveList { list -> list.copy(items = list.items.filterNot { it.id == item.id }) }
-                                                    showUndoSnackbar("'${item.name}' silindi", prev)
-                                                },
-                                                onClickBody = { editingItem = item }
-                                            )
+                                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                        Button(
+                                            onClick = {
+                                                val doneIds = activeList.items.filter { it.done }.map { it.id }.toSet()
+                                                deleteItemsFromActive(doneIds, "${doneIds.size} alınan ürün temizlendi")
+                                            },
+                                            modifier = Modifier.weight(1f)
+                                        ) {
+                                            Text("Alınanları Temizle")
+                                        }
+                                        OutlinedButton(
+                                            onClick = {
+                                                val prev = latestLists
+                                                updateActiveList { list ->
+                                                    list.copy(items = list.items.map {
+                                                        it.copy(done = false, updatedAt = System.currentTimeMillis())
+                                                    })
+                                                }
+                                                showUndoSnackbar("Liste tekrar kullanıma hazır", prev)
+                                            }
+                                        ) {
+                                            Text("Tekrar Kullan")
                                         }
                                     }
                                 }
                             }
-                        } else {
-                            item(key = "header_pending") {
+                        }
+                    }
+
+                    if (pendingItems.isNotEmpty()) {
+                        item(key = "header_pending") {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(top = 4.dp, bottom = 2.dp, start = 2.dp),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
                                 Text(
                                     text = "ALINACAKLAR (${pendingItems.size})",
                                     fontSize = 12.sp,
                                     fontWeight = FontWeight.Bold,
                                     letterSpacing = 0.8.sp,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    modifier = Modifier.padding(top = 4.dp, bottom = 2.dp, start = 2.dp)
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                                Text(
+                                    text = "Sağa kaydır ✓ • Sola sil",
+                                    fontSize = 10.sp,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.65f)
                                 )
                             }
-                            items(pendingItems, key = { it.id }) { item ->
-                                ShoppingItemCard(
-                                    item = item,
-                                    showCategoryBadge = true,
-                                    onToggleDone = {
-                                        haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                        }
+                        items(pendingItems, key = { it.id }, contentType = { "item" }) { item ->
+                            SwipeableShoppingItemCard(
+                                item = item,
+                                onToggleDone = {
+                                    haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                    val nextDone = !item.done
+                                    val act = if (nextDone) "${item.name} ürününü aldı ✓" else "${item.name} ürününü geri aldı"
+                                    updateActiveList(actionText = act) { list ->
+                                        list.copy(items = list.items.map {
+                                            if (it.id == item.id) it.copy(done = nextDone, updatedAt = System.currentTimeMillis()) else it
+                                        })
+                                    }
+                                },
+                                onInc = {
+                                    updateActiveList { list ->
+                                        list.copy(items = list.items.map {
+                                            if (it.id == item.id) it.copy(qty = (it.qty + 1).coerceAtMost(999), updatedAt = System.currentTimeMillis()) else it
+                                        })
+                                    }
+                                },
+                                onDec = {
+                                    if (item.qty > 1) {
                                         updateActiveList { list ->
                                             list.copy(items = list.items.map {
-                                                if (it.id == item.id) it.copy(done = !it.done, updatedAt = System.currentTimeMillis()) else it
+                                                if (it.id == item.id) it.copy(qty = it.qty - 1, updatedAt = System.currentTimeMillis()) else it
                                             })
                                         }
-                                    },
-                                    onInc = {
-                                        updateActiveList { list ->
-                                            list.copy(items = list.items.map {
-                                                if (it.id == item.id) it.copy(qty = (it.qty + 1).coerceAtMost(999), updatedAt = System.currentTimeMillis()) else it
-                                            })
-                                        }
-                                    },
-                                    onDec = {
-                                        if (item.qty > 1) {
-                                            updateActiveList { list ->
-                                                list.copy(items = list.items.map {
-                                                    if (it.id == item.id) it.copy(qty = it.qty - 1, updatedAt = System.currentTimeMillis()) else it
-                                                })
-                                            }
-                                        } else {
-                                            val prev = lists
-                                            updateActiveList { list -> list.copy(items = list.items.filterNot { it.id == item.id }) }
-                                            showUndoSnackbar("'${item.name}' silindi", prev)
-                                        }
-                                    },
-                                    onDelete = {
-                                        val prev = lists
-                                        updateActiveList { list -> list.copy(items = list.items.filterNot { it.id == item.id }) }
-                                        showUndoSnackbar("'${item.name}' silindi", prev)
-                                    },
-                                    onClickBody = { editingItem = item }
-                                )
-                            }
+                                    } else {
+                                        deleteItemsFromActive(setOf(item.id), "'${item.name}' silindi")
+                                    }
+                                },
+                                onDelete = {
+                                    deleteItemsFromActive(setOf(item.id), "'${item.name}' silindi")
+                                },
+                                onClickPhoto = {
+                                    if (item.photoPath.isNotBlank()) photoGallery = PhotoGalleryState(listOf(item.photoPath), item.name, 0)
+                                },
+                                onClickBody = { editingItem = item }
+                            )
                         }
                     }
 
@@ -1061,12 +1377,8 @@ private fun ShoppingAppScreen(
                                 }
                                 TextButton(
                                     onClick = {
-                                        val prev = lists
                                         val visibleDoneIds = doneItems.map { it.id }.toSet()
-                                        updateActiveList { list ->
-                                            list.copy(items = list.items.filterNot { it.id in visibleDoneIds })
-                                        }
-                                        showUndoSnackbar("${visibleDoneIds.size} alınan ürün silindi", prev)
+                                        deleteItemsFromActive(visibleDoneIds, "${visibleDoneIds.size} alınan ürün silindi")
                                     },
                                     contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp)
                                 ) {
@@ -1076,15 +1388,16 @@ private fun ShoppingAppScreen(
                         }
 
                         if (doneExpanded) {
-                            items(doneItems, key = { it.id }) { item ->
-                                ShoppingItemCard(
+                            items(doneItems, key = { it.id }, contentType = { "item" }) { item ->
+                                SwipeableShoppingItemCard(
                                     item = item,
-                                    showCategoryBadge = true,
                                     onToggleDone = {
                                         haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                                        updateActiveList { list ->
+                                        val nextDone = !item.done
+                                        val act = if (nextDone) "${item.name} ürününü aldı ✓" else "${item.name} ürününü geri aldı"
+                                        updateActiveList(actionText = act) { list ->
                                             list.copy(items = list.items.map {
-                                                if (it.id == item.id) it.copy(done = !it.done, updatedAt = System.currentTimeMillis()) else it
+                                                if (it.id == item.id) it.copy(done = nextDone, updatedAt = System.currentTimeMillis()) else it
                                             })
                                         }
                                     },
@@ -1103,15 +1416,14 @@ private fun ShoppingAppScreen(
                                                 })
                                             }
                                         } else {
-                                            val prev = lists
-                                            updateActiveList { list -> list.copy(items = list.items.filterNot { it.id == item.id }) }
-                                            showUndoSnackbar("'${item.name}' silindi", prev)
+                                            deleteItemsFromActive(setOf(item.id), "'${item.name}' silindi")
                                         }
                                     },
                                     onDelete = {
-                                        val prev = lists
-                                        updateActiveList { list -> list.copy(items = list.items.filterNot { it.id == item.id }) }
-                                        showUndoSnackbar("'${item.name}' silindi", prev)
+                                        deleteItemsFromActive(setOf(item.id), "'${item.name}' silindi")
+                                    },
+                                    onClickPhoto = {
+                                        if (item.photoPath.isNotBlank()) photoGallery = PhotoGalleryState(listOf(item.photoPath), item.name, 0)
                                     },
                                     onClickBody = { editingItem = item }
                                 )
@@ -1123,7 +1435,16 @@ private fun ShoppingAppScreen(
         }
     }
 
-    // ---- Sheets & Dialogs ----
+    // ---- Modals & Sheets ----
+    photoGallery?.let { gal ->
+        FullScreenPhotoDialog(
+            paths = gal.paths,
+            title = gal.title,
+            initialIndex = gal.initialIndex,
+            onDismiss = { photoGallery = null }
+        )
+    }
+
     if (showListSwitcher) {
         ListSwitcherSheet(
             lists = lists,
@@ -1151,6 +1472,7 @@ private fun ShoppingAppScreen(
                     id = UUID.randomUUID().toString(),
                     name = "${src.name} (Kopya)",
                     roomCode = "",
+                    deletedIds = emptyMap(),
                     items = src.items.map { it.copy(id = UUID.randomUUID().toString(), done = false) },
                     updatedAt = System.currentTimeMillis()
                 )
@@ -1159,7 +1481,7 @@ private fun ShoppingAppScreen(
             },
             onDeleteList = { id ->
                 if (lists.size > 1) {
-                    val prev = lists
+                    val prev = latestLists
                     persistLists(lists.filterNot { it.id == id }, triggerCloudPush = false)
                     showUndoSnackbar("Liste silindi", prev)
                 }
@@ -1167,19 +1489,131 @@ private fun ShoppingAppScreen(
         )
     }
 
-    if (showPantrySheet) {
-        PantryStaplesSheet(
+    if (isScanningRecipeOcr) {
+        RecipeScanningDialog(
+            progressText = ocrProgressText,
+            onCancel = {
+                isScanningRecipeOcr = false
+                ocrProgressText = ""
+            }
+        )
+    }
+
+    pendingRecipeDraft?.let { draft ->
+        RecipeImportDialog(
+            draft = draft,
+            editingRecipeId = editingCustomRecipeId,
             history = history,
+            onDismiss = {
+                unsavedDraftPhotos.forEach { storage.deletePhotoFile(it) }
+                unsavedDraftPhotos = emptySet()
+                pendingRecipeDraft = null
+                editingCustomRecipeId = null
+            },
+            onAddMoreScreenshots = { editedDraft ->
+                pendingRecipeDraft = editedDraft
+                appendRecipeScreenshotsLauncher.launch(
+                    PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
+                )
+            },
+            onRemoveScreenshot = { editedDraft, pathToRemove ->
+                if (pathToRemove in unsavedDraftPhotos) {
+                    storage.deletePhotoFile(pathToRemove)
+                    unsavedDraftPhotos = unsavedDraftPhotos - pathToRemove
+                }
+                pendingRecipeDraft = editedDraft.copy(
+                    screenshotPaths = editedDraft.screenshotPaths.filterNot { it == pathToRemove }
+                )
+            },
+            onViewGallery = { paths, title, idx ->
+                photoGallery = PhotoGalleryState(paths, title, idx)
+            },
+            onSaveRecipe = { recipe, alsoAddToCart ->
+                val previous = customRecipes.firstOrNull { it.id == recipe.id }
+                if (previous != null) {
+                    val keptSet = recipe.screenshotPaths.toSet()
+                    previous.screenshotPaths.filter { it !in keptSet }.forEach { storage.deletePhotoFile(it) }
+                }
+                val updated = if (previous != null) {
+                    customRecipes.map { if (it.id == recipe.id) recipe else it }
+                } else {
+                    listOf(recipe) + customRecipes
+                }
+                customRecipes = updated
+                storage.saveCustomRecipes(updated)
+                unsavedDraftPhotos = emptySet()
+                pendingRecipeDraft = null
+                editingCustomRecipeId = null
+
+                if (alsoAddToCart && recipe.ingredients.isNotEmpty()) {
+                    addParsedItems(recipe.ingredients.map {
+                        ParsedEntry(it.name, it.qty, it.unit, it.categoryId, it.note)
+                    })
+                    showMessage("'${recipe.name}' kitaplığa kaydedildi ve ${recipe.ingredients.size} malzeme sepete eklendi")
+                } else {
+                    showMessage("'${recipe.name}' Tarif Kitaplığına kaydedildi")
+                }
+            }
+        )
+    }
+
+    if (showPantrySheet) {
+        PantryAndRecipesSheet(
+            initialTab = pantryInitialTab,
+            history = history,
+            customRecipes = customRecipes,
             existingPendingNames = existingPendingNames,
             onDismiss = { showPantrySheet = false },
             onQuickAdd = { name, catId, unit ->
                 addParsedItems(listOf(ParsedEntry(name, 1, unit, catId, "")))
+            },
+            onAddEntries = { entries ->
+                addParsedItems(entries)
+                showMessage("${entries.size} malzeme sepete eklendi")
+            },
+            onPickRecipeScreenshot = {
+                recipeScreenshotPickerLauncher.launch(
+                    PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
+                )
+            },
+            onEditCustomRecipe = { rec ->
+                editingCustomRecipeId = rec.id
+                unsavedDraftPhotos = emptySet()
+                val ingLines = rec.ingredients.joinToString("\n") { ing ->
+                    val amt = if (ing.unit.isNotBlank()) "${ing.qty} ${ing.unit} " else if (ing.qty > 1) "${ing.qty} " else ""
+                    val noteStr = if (ing.note.isNotBlank()) " (${ing.note})" else ""
+                    "$amt${ing.name}$noteStr"
+                }
+                pendingRecipeDraft = OcrRecipeDraft(
+                    title = rec.name,
+                    emoji = rec.emoji,
+                    ingredientsText = ingLines,
+                    instructions = rec.instructions,
+                    screenshotPaths = rec.screenshotPaths,
+                    sourceTag = rec.sourceTag.ifBlank { "Özel Tarif" }
+                )
+            },
+            onSaveCustomRecipe = { rec ->
+                val updated = listOf(rec) + customRecipes
+                customRecipes = updated
+                storage.saveCustomRecipes(updated)
+                showMessage("'${rec.name}' kitaplığa kaydedildi")
+            },
+            onDeleteCustomRecipe = { rec ->
+                rec.screenshotPaths.forEach { storage.deletePhotoFile(it) }
+                val updated = customRecipes.filterNot { it.id == rec.id }
+                customRecipes = updated
+                storage.saveCustomRecipes(updated)
+                showMessage("'${rec.name}' kitaplıktan silindi")
+            },
+            onViewGallery = { paths, title, idx ->
+                photoGallery = PhotoGalleryState(paths, title, idx)
             }
         )
     }
 
     if (showSortSheet) {
-        SortAndAislesSheet(
+        SortSheet(
             settings = settings,
             onDismiss = { showSortSheet = false },
             onUpdateSettings = onUpdateSettings
@@ -1190,15 +1624,41 @@ private fun ShoppingAppScreen(
         FamilyShareSheet(
             activeList = activeList,
             settings = settings,
-            isSyncing = isSyncing,
+            deviceProfile = deviceProfile,
+            syncState = syncState,
+            syncError = syncError,
+            serviceRunning = serviceRunning,
+            notifPermissionGranted = notifPermissionGranted,
+            batteryOptimized = batteryOptimized,
             onDismiss = { showFamilySheet = false },
             onUpdateMemberName = { onUpdateSettings(settings.copy(memberName = it)) },
-            onShareScreenshot = {
-                val res = ListImageRenderer.shareFullListScreenshot(context, activeList, settings.aisleOrder, isDark, true)
+            onToggleBackgroundSync = { enabled ->
+                onUpdateSettings(settings.copy(backgroundSyncEnabled = enabled))
+                if (enabled) requestNotifPermissionIfNeeded()
+                FamilySyncService.refresh(context)
+                showMessage(if (enabled) "Her zaman açık bildirimler açıldı" else "Arka plan dinleme kapatıldı")
+            },
+            onRequestNotifPermission = { requestNotifPermissionIfNeeded() },
+            onRequestIgnoreBatteryOpt = { openBatteryOptimizationDialog() },
+            onOpenOemAutoStart = {
+                val ok = DeviceOptimizer.openOemBackgroundSettings(context)
+                if (!ok) showMessage("Ayarlar sayfası açılamadı; telefon Ayarları → Uygulamalar'dan açabilirsin.")
+            },
+            onSendMarketPing = {
+                runLiveSync(
+                    targetListId = activeList.id,
+                    pushLocalChanges = true,
+                    silent = false,
+                    actionText = "Marketteyim, eksik var mı? 🛒",
+                    isPing = true
+                )
+            },
+            onShareScreenshot = { includeDone ->
+                val res = ListImageRenderer.shareFullListScreenshot(context, activeList, settings.sortMode, includeDone)
                 res.onFailure { showMessage("Görüntü paylaşılamadı: ${it.message}") }
             },
             onSaveScreenshot = {
-                val res = ListImageRenderer.saveFullListToGallery(context, activeList, settings.aisleOrder, isDark, true)
+                val res = ListImageRenderer.saveFullListToGallery(context, activeList, settings.sortMode, true)
                 res.onSuccess { showMessage("Galeriye kaydedildi: Pictures/AlisverisListem") }
                     .onFailure { showMessage("Kaydedilemedi: ${it.message}") }
             },
@@ -1219,6 +1679,20 @@ private fun ShoppingAppScreen(
                 }
                 context.startActivity(Intent.createChooser(share, "Metin olarak paylaş"))
             },
+            onShareRoomInvite = {
+                val msg = FamilySyncManager.buildRoomInviteMessage(activeList)
+                val share = Intent(Intent.ACTION_SEND).apply {
+                    type = "text/plain"
+                    putExtra(Intent.EXTRA_SUBJECT, "Canlı Aile Odası Daveti")
+                    putExtra(Intent.EXTRA_TEXT, msg)
+                }
+                context.startActivity(Intent.createChooser(share, "Oda davetini paylaş"))
+            },
+            onCopyRoomCode = { code ->
+                val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
+                cm?.setPrimaryClip(ClipData.newPlainText("Aile Oda Kodu", code))
+                showMessage("Oda kodu kopyalandı: $code")
+            },
             onImportFromText = { importFamilyPayload(it) },
             onImportFromClipboard = {
                 val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
@@ -1226,34 +1700,22 @@ private fun ShoppingAppScreen(
                 if (clip.isBlank()) showMessage("Panoda kopyalanmış metin yok.")
                 else importFamilyPayload(clip)
             },
-            onConfigureLiveRoom = { fbUrl, code ->
-                onUpdateSettings(settings.copy(firebaseUrl = fbUrl))
-                updateActiveList(triggerCloudPush = false) { it.copy(roomCode = code.uppercase()) }
-                scope.launch {
-                    isSyncing = true
-                    val pull = FamilySyncManager.pullFromLiveRoom(fbUrl, code)
-                    pull.onSuccess { remote ->
-                        if (remote == null) {
-                            val pushed = FamilySyncManager.pushToLiveRoom(fbUrl, code, activeList.copy(roomCode = code.uppercase()))
-                            pushed.onSuccess { showMessage("Aile odası $code hazır!") }
-                                .onFailure { showMessage("Bağlantı hatası: ${it.message}") }
-                        } else {
-                            val report = FamilySyncManager.mergeLists(activeList.copy(roomCode = code.uppercase()), remote)
-                            updateActiveList(triggerCloudPush = false) { report.mergedList }
-                            FamilySyncManager.pushToLiveRoom(fbUrl, code, report.mergedList)
-                            showMessage("Odaya bağlandı (${report.addedCount} yeni ürün geldi)")
-                        }
-                    }.onFailure {
-                        showMessage("Odaya bağlanılamadı: ${it.message}")
-                    }
-                    isSyncing = false
-                }
+            onConnectLiveRoom = { code, useFb, fbUrl ->
+                connectToRoom(code, useFb, fbUrl)
             },
             onDisconnectLiveRoom = {
-                updateActiveList(triggerCloudPush = false) { it.copy(roomCode = "") }
+                val updated = latestLists.map {
+                    if (it.id == activeList.id) it.copy(roomCode = "", useCustomFirebase = false, updatedAt = System.currentTimeMillis()) else it
+                }
+                lists = updated
+                storage.saveLists(updated)
+                SyncEventBus.clearRoomState(activeList.id)
+                FamilySyncService.refresh(context)
                 showMessage("Canlı aile odasından ayrıldın")
             },
-            onManualLiveSync = { syncLiveRoomNow(silent = false) }
+            onManualLiveSync = {
+                runLiveSync(activeList.id, pushLocalChanges = true, silent = false)
+            }
         )
     }
 
@@ -1262,21 +1724,23 @@ private fun ShoppingAppScreen(
             item = current,
             allLists = lists,
             currentListId = activeList.id,
-            aisleOrder = settings.aisleOrder,
             onDismiss = { editingItem = null },
             onDelete = {
                 editingItem = null
-                val prev = lists
-                updateActiveList { list -> list.copy(items = list.items.filterNot { it.id == current.id }) }
-                showUndoSnackbar("'${current.name}' silindi", prev)
+                deleteItemsFromActive(setOf(current.id), "'${current.name}' silindi")
             },
             onMoveToList = { targetId ->
                 editingItem = null
-                val moved = current.copy(updatedAt = System.currentTimeMillis())
+                val now = System.currentTimeMillis()
+                val moved = current.copy(updatedAt = now)
                 persistLists(lists.map { list ->
                     when (list.id) {
-                        activeList.id -> list.copy(items = list.items.filterNot { it.id == current.id })
-                        targetId -> list.copy(items = listOf(moved) + list.items)
+                        activeList.id -> list.copy(
+                            items = list.items.filterNot { it.id == current.id },
+                            deletedIds = list.deletedIds + (current.id to now),
+                            updatedAt = now
+                        )
+                        targetId -> list.copy(items = listOf(moved) + list.items, updatedAt = now)
                         else -> list
                     }
                 })
@@ -1293,6 +1757,9 @@ private fun ShoppingAppScreen(
                     list.copy(items = list.items.map { if (it.id == updated.id) updated else it })
                 }
             },
+            onViewPhoto = { path, title ->
+                photoGallery = PhotoGalleryState(listOf(path), title, 0)
+            },
             onSave = { updated ->
                 editingItem = null
                 updateActiveList { list ->
@@ -1303,34 +1770,131 @@ private fun ShoppingAppScreen(
     }
 }
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun ShoppingItemCard(
+private fun SwipeableShoppingItemCard(
     item: ShoppingItem,
-    showCategoryBadge: Boolean,
     onToggleDone: () -> Unit,
     onInc: () -> Unit,
     onDec: () -> Unit,
     onDelete: () -> Unit,
+    onClickPhoto: () -> Unit,
+    onClickBody: () -> Unit
+) {
+    val currentOnToggle by rememberUpdatedState(onToggleDone)
+    val currentOnDelete by rememberUpdatedState(onDelete)
+
+    val dismissState = rememberSwipeToDismissBoxState(
+        confirmValueChange = { value ->
+            when (value) {
+                SwipeToDismissBoxValue.StartToEnd -> {
+                    currentOnToggle()
+                    false
+                }
+                SwipeToDismissBoxValue.EndToStart -> {
+                    currentOnDelete()
+                    false
+                }
+                SwipeToDismissBoxValue.Settled -> false
+            }
+        }
+    )
+
+    SwipeToDismissBox(
+        state = dismissState,
+        backgroundContent = {
+            val direction = dismissState.dismissDirection
+            val bgColor = when (direction) {
+                SwipeToDismissBoxValue.StartToEnd -> Color(0xFF0E3B35)
+                SwipeToDismissBoxValue.EndToStart -> Color(0xFF3E1313)
+                SwipeToDismissBoxValue.Settled -> Color.Transparent
+            }
+            val align = when (direction) {
+                SwipeToDismissBoxValue.StartToEnd -> Alignment.CenterStart
+                else -> Alignment.CenterEnd
+            }
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .clip(RoundedCornerShape(14.dp))
+                    .background(bgColor)
+                    .padding(horizontal = 20.dp),
+                contentAlignment = align
+            ) {
+                when (direction) {
+                    SwipeToDismissBoxValue.StartToEnd -> {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Icon(
+                                imageVector = if (item.done) Icons.Rounded.Undo else Icons.Rounded.Check,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.primary
+                            )
+                            Spacer(Modifier.width(6.dp))
+                            Text(
+                                text = if (item.done) "Geri al" else "Alındı",
+                                color = MaterialTheme.colorScheme.primary,
+                                fontWeight = FontWeight.Bold,
+                                fontSize = 13.sp
+                            )
+                        }
+                    }
+                    SwipeToDismissBoxValue.EndToStart -> {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Text(
+                                text = "Sil",
+                                color = MaterialTheme.colorScheme.error,
+                                fontWeight = FontWeight.Bold,
+                                fontSize = 13.sp
+                            )
+                            Spacer(Modifier.width(6.dp))
+                            Icon(
+                                imageVector = Icons.Rounded.Delete,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.error
+                            )
+                        }
+                    }
+                    SwipeToDismissBoxValue.Settled -> Unit
+                }
+            }
+        }
+    ) {
+        ShoppingItemCard(
+            item = item,
+            onToggleDone = onToggleDone,
+            onInc = onInc,
+            onDec = onDec,
+            onDelete = onDelete,
+            onClickPhoto = onClickPhoto,
+            onClickBody = onClickBody
+        )
+    }
+}
+
+@Composable
+private fun ShoppingItemCard(
+    item: ShoppingItem,
+    onToggleDone: () -> Unit,
+    onInc: () -> Unit,
+    onDec: () -> Unit,
+    onDelete: () -> Unit,
+    onClickPhoto: () -> Unit,
     onClickBody: () -> Unit
 ) {
     val category = SmartCatalog.find(item.categoryId)
-    val thumbBitmap = remember(item.photoPath) {
-        if (item.photoPath.isNotBlank() && File(item.photoPath).exists()) {
-            BitmapFactory.decodeFile(item.photoPath)?.asImageBitmap()
-        } else null
-    }
+    val thumbBitmap = rememberAsyncImageBitmap(item.photoPath, maxPx = 160)
 
     Surface(
         shape = RoundedCornerShape(14.dp),
         color = MaterialTheme.colorScheme.surface,
         border = BorderStroke(
             width = if (item.urgent && !item.done) 1.5.dp else 1.dp,
-            color = if (item.urgent && !item.done) MaterialTheme.colorScheme.secondary else MaterialTheme.colorScheme.outline.copy(alpha = 0.7f)
+            color = if (item.urgent && !item.done) MaterialTheme.colorScheme.secondary else MaterialTheme.colorScheme.outline
         ),
-        tonalElevation = if (item.done) 0.dp else 1.dp,
+        tonalElevation = 0.dp,
         modifier = Modifier
             .fillMaxWidth()
-            .alpha(if (item.done) 0.6f else 1f)
+            .alpha(if (item.done) 0.58f else 1f)
     ) {
         Row(
             modifier = Modifier
@@ -1368,12 +1932,12 @@ private fun ShoppingItemCard(
             if (thumbBitmap != null) {
                 Image(
                     bitmap = thumbBitmap,
-                    contentDescription = null,
+                    contentDescription = "Ürün fotoğrafını büyüt",
                     contentScale = ContentScale.Crop,
                     modifier = Modifier
-                        .size(40.dp)
+                        .size(42.dp)
                         .clip(RoundedCornerShape(9.dp))
-                        .clickable(onClick = onClickBody)
+                        .clickable(onClick = onClickPhoto)
                 )
                 Spacer(Modifier.width(8.dp))
             }
@@ -1416,40 +1980,36 @@ private fun ShoppingItemCard(
                     )
                 }
 
-                if (showCategoryBadge || item.unit.isNotBlank() || item.addedBy.isNotBlank()) {
-                    Spacer(Modifier.height(3.dp))
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                Spacer(Modifier.height(3.dp))
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    Surface(
+                        shape = RoundedCornerShape(6.dp),
+                        color = MaterialTheme.colorScheme.surfaceVariant
                     ) {
-                        if (showCategoryBadge) {
-                            Surface(
-                                shape = RoundedCornerShape(6.dp),
-                                color = MaterialTheme.colorScheme.surfaceVariant
-                            ) {
-                                Text(
-                                    text = "${category.emoji} ${category.label}",
-                                    fontSize = 10.sp,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
-                                )
-                            }
-                        }
-                        if (item.unit.isNotBlank()) {
-                            Text(
-                                text = "${item.qty} ${item.unit}",
-                                fontSize = 11.sp,
-                                fontWeight = FontWeight.Medium,
-                                color = MaterialTheme.colorScheme.primary
-                            )
-                        }
-                        if (item.addedBy.isNotBlank()) {
-                            Text(
-                                text = "• ${item.addedBy}",
-                                fontSize = 10.sp,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        }
+                        Text(
+                            text = "${category.emoji} ${category.label}",
+                            fontSize = 10.sp,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                        )
+                    }
+                    if (item.unit.isNotBlank()) {
+                        Text(
+                            text = "${item.qty} ${item.unit}",
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.Medium,
+                            color = MaterialTheme.colorScheme.primary
+                        )
+                    }
+                    if (item.addedBy.isNotBlank()) {
+                        Text(
+                            text = "• ${item.addedBy}",
+                            fontSize = 10.sp,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
                     }
                 }
             }
@@ -1525,10 +2085,10 @@ private fun SmartQuickAddBar(
 
     Surface(
         color = MaterialTheme.colorScheme.surface,
-        tonalElevation = 6.dp,
-        shadowElevation = 8.dp,
-        shape = RoundedCornerShape(topStart = 20.dp, topEnd = 20.dp),
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.6f)),
+        tonalElevation = 0.dp,
+        shadowElevation = 0.dp,
+        shape = RoundedCornerShape(topStart = 22.dp, topEnd = 22.dp),
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
         modifier = Modifier
             .fillMaxWidth()
             .navigationBarsPadding()
@@ -1538,9 +2098,8 @@ private fun SmartQuickAddBar(
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(horizontal = 12.dp, vertical = 8.dp),
-            verticalArrangement = Arrangement.spacedBy(7.dp)
+            verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
-            // Smart autocomplete suggestion chips
             AnimatedVisibility(visible = suggestions.isNotEmpty()) {
                 LazyRow(
                     horizontalArrangement = Arrangement.spacedBy(6.dp),
@@ -1550,7 +2109,7 @@ private fun SmartQuickAddBar(
                         val cat = SmartCatalog.find(sug.categoryId)
                         Surface(
                             shape = RoundedCornerShape(10.dp),
-                            color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.7f),
+                            color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.75f),
                             modifier = Modifier
                                 .clip(RoundedCornerShape(10.dp))
                                 .clickable { onPickSuggestion(sug) }
@@ -1584,7 +2143,7 @@ private fun SmartQuickAddBar(
             ) {
                 OutlinedTextField(
                     value = name,
-                    onValueChange = { if (it.length <= 160) onNameChange(it) },
+                    onValueChange = { if (it.length <= 240) onNameChange(it) },
                     placeholder = { Text("2 kg domates, süt...", maxLines = 1, overflow = TextOverflow.Ellipsis) },
                     singleLine = true,
                     shape = RoundedCornerShape(14.dp),
@@ -1625,29 +2184,34 @@ private fun SmartQuickAddBar(
 
             Row(
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(7.dp)
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                modifier = Modifier.fillMaxWidth()
             ) {
-                Box {
+                Box(modifier = Modifier.weight(1f)) {
                     Surface(
-                        shape = RoundedCornerShape(10.dp),
+                        shape = RoundedCornerShape(12.dp),
                         color = MaterialTheme.colorScheme.surfaceVariant,
                         border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
                         modifier = Modifier
-                            .height(32.dp)
-                            .clip(RoundedCornerShape(10.dp))
+                            .fillMaxWidth()
+                            .height(44.dp)
+                            .clip(RoundedCornerShape(12.dp))
                             .clickable { onCatMenuChange(true) }
                     ) {
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
-                            modifier = Modifier.padding(horizontal = 9.dp)
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            modifier = Modifier.padding(horizontal = 10.dp)
                         ) {
                             Text(
                                 text = "${selectedCat.emoji} ${selectedCat.label}",
-                                fontSize = 11.sp,
+                                fontSize = 12.sp,
                                 fontWeight = FontWeight.SemiBold,
-                                maxLines = 1
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.weight(1f)
                             )
-                            Icon(Icons.Rounded.KeyboardArrowDown, contentDescription = null, modifier = Modifier.size(15.dp))
+                            Icon(Icons.Rounded.KeyboardArrowDown, contentDescription = null, modifier = Modifier.size(16.dp))
                         }
                     }
                     DropdownMenu(expanded = catMenuOpen, onDismissRequest = { onCatMenuChange(false) }) {
@@ -1661,25 +2225,25 @@ private fun SmartQuickAddBar(
                 }
 
                 Surface(
-                    shape = RoundedCornerShape(10.dp),
+                    shape = RoundedCornerShape(12.dp),
                     color = MaterialTheme.colorScheme.surfaceVariant,
                     border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
                     modifier = Modifier
-                        .height(32.dp)
-                        .width(100.dp)
+                        .height(44.dp)
+                        .width(80.dp)
                 ) {
                     Box(
                         contentAlignment = Alignment.CenterStart,
-                        modifier = Modifier.padding(horizontal = 9.dp)
+                        modifier = Modifier.padding(horizontal = 10.dp)
                     ) {
                         if (unit.isEmpty()) {
-                            Text("Birim (kg)", fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            Text("Birim", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
                         BasicTextField(
                             value = unit,
                             onValueChange = { if (it.length <= 16) onUnitChange(it) },
                             singleLine = true,
-                            textStyle = TextStyle(fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurface),
+                            textStyle = TextStyle(fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurface),
                             cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
                             keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
                             keyboardActions = KeyboardActions(onDone = { onSubmit() }),
@@ -1688,32 +2252,35 @@ private fun SmartQuickAddBar(
                     }
                 }
 
-                Spacer(Modifier.weight(1f))
-
+                // Prominent thumb-friendly Katalog & Tarifler button
                 Surface(
-                    shape = RoundedCornerShape(10.dp),
-                    color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.6f),
+                    shape = RoundedCornerShape(12.dp),
+                    color = MaterialTheme.colorScheme.primaryContainer,
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.75f)),
                     modifier = Modifier
-                        .height(32.dp)
-                        .clip(RoundedCornerShape(10.dp))
+                        .weight(1.15f)
+                        .height(44.dp)
+                        .clip(RoundedCornerShape(12.dp))
                         .clickable(onClick = onOpenPantry)
                 ) {
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
-                        modifier = Modifier.padding(horizontal = 9.dp)
+                        horizontalArrangement = Arrangement.Center,
+                        modifier = Modifier.padding(horizontal = 10.dp)
                     ) {
                         Icon(
                             imageVector = Icons.Rounded.Inventory2,
-                            contentDescription = null,
+                            contentDescription = "Katalog ve Tarifler",
                             tint = MaterialTheme.colorScheme.onPrimaryContainer,
-                            modifier = Modifier.size(14.dp)
+                            modifier = Modifier.size(18.dp)
                         )
-                        Spacer(Modifier.width(4.dp))
+                        Spacer(Modifier.width(6.dp))
                         Text(
                             text = "Katalog",
-                            fontSize = 11.sp,
-                            fontWeight = FontWeight.SemiBold,
-                            color = MaterialTheme.colorScheme.onPrimaryContainer
+                            fontSize = 14.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = MaterialTheme.colorScheme.onPrimaryContainer,
+                            maxLines = 1
                         )
                     }
                 }

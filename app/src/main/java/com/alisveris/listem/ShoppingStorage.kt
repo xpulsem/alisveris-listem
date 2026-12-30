@@ -20,7 +20,6 @@ class ShoppingStorage(private val context: Context) {
             if (parsed.isNotEmpty()) return parsed
         }
 
-        // Seamless migration from v1 single list
         val rawV1 = prefs.getString(KEY_ITEMS_V1, null)
         val migratedItems = if (!rawV1.isNullOrBlank()) {
             parseItemsArray(JSONArray(rawV1))
@@ -41,15 +40,23 @@ class ShoppingStorage(private val context: Context) {
     }
 
     fun saveLists(lists: List<ShoppingListModel>) {
+        val cutoff = System.currentTimeMillis() - TOMBSTONE_TTL_MS
         val arr = JSONArray()
         lists.forEach { list ->
+            val delObj = JSONObject()
+            list.deletedIds
+                .filterValues { it >= cutoff }
+                .forEach { (k, v) -> delObj.put(k, v) }
+
             val obj = JSONObject().apply {
                 put("id", list.id)
                 put("name", list.name)
                 put("emoji", list.emoji)
                 put("roomCode", list.roomCode)
+                put("useCustomFirebase", list.useCustomFirebase)
                 put("lastSyncedAt", list.lastSyncedAt)
                 put("updatedAt", list.updatedAt)
+                put("deletedIds", delObj)
                 put("items", serializeItemsArray(list.items))
             }
             arr.put(obj)
@@ -118,50 +125,149 @@ class ShoppingStorage(private val context: Context) {
         prefs.edit().putString(KEY_HISTORY, arr.toString()).apply()
     }
 
-    fun loadSettings(): AppSettings {
-        val darkOverride = when (prefs.getString(KEY_THEME, null)) {
-            "dark" -> true
-            "light" -> false
-            else -> null
+    fun loadCustomRecipes(): List<MealRecipe> {
+        val raw = prefs.getString(KEY_CUSTOM_RECIPES, null) ?: return emptyList()
+        return try {
+            val arr = JSONArray(raw)
+            buildList {
+                for (i in 0 until arr.length()) {
+                    val o = arr.optJSONObject(i) ?: continue
+                    val name = o.optString("name", "").trim()
+                    if (name.isEmpty()) continue
+                    val ingArr = o.optJSONArray("ingredients") ?: JSONArray()
+                    val ings = buildList {
+                        for (j in 0 until ingArr.length()) {
+                            val io = ingArr.optJSONObject(j) ?: continue
+                            val iName = io.optString("name", "").trim()
+                            if (iName.isEmpty()) continue
+                            add(
+                                RecipeIngredient(
+                                    name = iName,
+                                    qty = io.optInt("qty", 1).coerceIn(1, 999),
+                                    unit = io.optString("unit", ""),
+                                    categoryId = io.optString("cat", "diger"),
+                                    note = io.optString("note", "")
+                                )
+                            )
+                        }
+                    }
+                    val inst = o.optString("instructions", "")
+                    val pathsList = buildList {
+                        val pArr = o.optJSONArray("screenshotPaths")
+                        if (pArr != null) {
+                            for (k in 0 until pArr.length()) {
+                                val p = pArr.optString(k, "").trim()
+                                if (p.isNotEmpty()) add(p)
+                            }
+                        }
+                        if (isEmpty()) {
+                            val legacy = o.optString("screenshotPath", "").trim()
+                            if (legacy.isNotEmpty()) add(legacy)
+                        }
+                    }
+                    if (ings.isNotEmpty() || inst.isNotBlank() || pathsList.isNotEmpty()) {
+                        add(
+                            MealRecipe(
+                                id = o.optString("id", UUID.randomUUID().toString()),
+                                name = name,
+                                emoji = o.optString("emoji", "🍽️").ifBlank { "🍽️" },
+                                servings = o.optInt("servings", 2).coerceIn(1, 20),
+                                ingredients = ings,
+                                instructions = inst,
+                                screenshotPaths = pathsList,
+                                sourceTag = o.optString("sourceTag", ""),
+                                createdAt = o.optLong("createdAt", System.currentTimeMillis()),
+                                isCustom = true
+                            )
+                        )
+                    }
+                }
+            }
+        } catch (_: Exception) {
+            emptyList()
         }
-        val sortName = prefs.getString(KEY_SORT, SortMode.AISLE.name) ?: SortMode.AISLE.name
-        val sortMode = SortMode.entries.firstOrNull { it.name == sortName } ?: SortMode.AISLE
-        val aisleRaw = prefs.getString(KEY_AISLE_ORDER, "") ?: ""
-        val aisleOrder = if (aisleRaw.isBlank()) emptyList() else aisleRaw.split(",").filter { it.isNotBlank() }
+    }
+
+    fun saveCustomRecipes(recipes: List<MealRecipe>) {
+        val arr = JSONArray()
+        recipes.filter { it.isCustom }.forEach { r ->
+            val ingArr = JSONArray()
+            r.ingredients.forEach { ing ->
+                ingArr.put(JSONObject().apply {
+                    put("name", ing.name)
+                    put("qty", ing.qty)
+                    put("unit", ing.unit)
+                    put("cat", ing.categoryId)
+                    put("note", ing.note)
+                })
+            }
+            val pathsArr = JSONArray()
+            r.screenshotPaths.filter { it.isNotBlank() }.forEach { pathsArr.put(it) }
+            arr.put(JSONObject().apply {
+                put("id", r.id)
+                put("name", r.name)
+                put("emoji", r.emoji)
+                put("servings", r.servings)
+                put("instructions", r.instructions)
+                put("screenshotPath", r.primaryScreenshotPath)
+                put("screenshotPaths", pathsArr)
+                put("sourceTag", r.sourceTag)
+                put("createdAt", r.createdAt)
+                put("ingredients", ingArr)
+            })
+        }
+        prefs.edit().putString(KEY_CUSTOM_RECIPES, arr.toString()).apply()
+    }
+
+    fun getOrCreateDeviceId(): String {
+        val existing = prefs.getString(KEY_DEVICE_ID, null)
+        if (!existing.isNullOrBlank()) return existing
+        val created = "dev_${UUID.randomUUID().toString().replace("-", "").take(12)}"
+        prefs.edit().putString(KEY_DEVICE_ID, created).apply()
+        return created
+    }
+
+    fun isEventSeen(eventId: String): Boolean {
+        if (eventId.isBlank()) return false
+        val raw = prefs.getString(KEY_SEEN_EVENTS, "") ?: ""
+        return raw.split(",").any { it == eventId }
+    }
+
+    fun markEventSeen(eventId: String) {
+        if (eventId.isBlank()) return
+        val raw = prefs.getString(KEY_SEEN_EVENTS, "") ?: ""
+        val current = raw.split(",").filter { it.isNotBlank() }.toMutableList()
+        if (eventId !in current) {
+            current.add(0, eventId)
+            val trimmed = current.take(120)
+            prefs.edit().putString(KEY_SEEN_EVENTS, trimmed.joinToString(",")).apply()
+        }
+    }
+
+    fun loadSettings(): AppSettings {
+        val sortName = prefs.getString(KEY_SORT, SortMode.URGENT.name) ?: SortMode.URGENT.name
+        val sortMode = SortMode.entries.firstOrNull { it.name == sortName } ?: SortMode.URGENT
 
         return AppSettings(
-            darkThemeOverride = darkOverride,
-            keepScreenOn = prefs.getBoolean(KEY_KEEP_SCREEN_ON, false),
-            groupByAisle = prefs.getBoolean(KEY_GROUP_BY_AISLE, true),
             sortMode = sortMode,
             memberName = prefs.getString(KEY_MEMBER_NAME, "") ?: "",
             firebaseUrl = prefs.getString(KEY_FIREBASE_URL, "") ?: "",
-            aisleOrder = aisleOrder,
-            activeListId = prefs.getString(KEY_ACTIVE_LIST_ID, "") ?: ""
+            activeListId = prefs.getString(KEY_ACTIVE_LIST_ID, "") ?: "",
+            backgroundSyncEnabled = prefs.getBoolean(KEY_BG_SYNC_ENABLED, true)
         )
     }
 
     fun saveSettings(settings: AppSettings) {
         prefs.edit().apply {
-            when (settings.darkThemeOverride) {
-                true -> putString(KEY_THEME, "dark")
-                false -> putString(KEY_THEME, "light")
-                null -> remove(KEY_THEME)
-            }
-            putBoolean(KEY_KEEP_SCREEN_ON, settings.keepScreenOn)
-            putBoolean(KEY_GROUP_BY_AISLE, settings.groupByAisle)
             putString(KEY_SORT, settings.sortMode.name)
             putString(KEY_MEMBER_NAME, settings.memberName)
             putString(KEY_FIREBASE_URL, settings.firebaseUrl)
-            putString(KEY_AISLE_ORDER, settings.aisleOrder.joinToString(","))
             putString(KEY_ACTIVE_LIST_ID, settings.activeListId)
+            putBoolean(KEY_BG_SYNC_ENABLED, settings.backgroundSyncEnabled)
             apply()
         }
     }
 
-    /**
-     * Copies a picked photo URI into app-private storage, downscaled to max 600px JPEG.
-     */
     fun saveItemPhoto(uri: Uri): String? {
         return try {
             val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
@@ -199,11 +305,53 @@ class ShoppingStorage(private val context: Context) {
         }
     }
 
+    fun saveRecipeScreenshot(uri: Uri): String? {
+        return try {
+            val maxEdge = if (DeviceOptimizer.isLowRamTier(context)) 1080 else 1440
+            val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+            context.contentResolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, bounds) }
+            val maxDim = maxOf(bounds.outWidth, bounds.outHeight).coerceAtLeast(1)
+            var sample = 1
+            while (maxDim / (sample * 2) >= maxEdge) sample *= 2
+
+            val decodeOpts = BitmapFactory.Options().apply {
+                inSampleSize = sample
+                inPreferredConfig = Bitmap.Config.RGB_565
+            }
+            val rawBmp = context.contentResolver.openInputStream(uri)?.use {
+                BitmapFactory.decodeStream(it, null, decodeOpts)
+            } ?: return null
+
+            val ratio = minOf(maxEdge.toFloat() / rawBmp.width, maxEdge.toFloat() / rawBmp.height, 1f)
+            val scaled = if (ratio < 1f) {
+                Bitmap.createScaledBitmap(
+                    rawBmp,
+                    (rawBmp.width * ratio).toInt().coerceAtLeast(1),
+                    (rawBmp.height * ratio).toInt().coerceAtLeast(1),
+                    true
+                ).also { rawBmp.recycle() }
+            } else {
+                rawBmp
+            }
+
+            val dir = File(context.filesDir, "recipe_photos").apply { mkdirs() }
+            val outFile = File(dir, "rec_${UUID.randomUUID().toString().take(8)}.jpg")
+            FileOutputStream(outFile).use { fos ->
+                scaled.compress(Bitmap.CompressFormat.JPEG, 82, fos)
+            }
+            scaled.recycle()
+            outFile.absolutePath
+        } catch (_: Exception) {
+            null
+        }
+    }
+
     fun deletePhotoFile(path: String) {
         if (path.isBlank()) return
         try {
             val f = File(path)
             if (f.exists()) f.delete()
+            ImageCache.evict(path)
         } catch (_: Exception) {
         }
     }
@@ -217,13 +365,23 @@ class ShoppingStorage(private val context: Context) {
                     val name = o.optString("name", "").trim()
                     if (name.isEmpty()) continue
                     val itemsArr = o.optJSONArray("items") ?: JSONArray()
+                    val delMap = HashMap<String, Long>()
+                    o.optJSONObject("deletedIds")?.let { dObj ->
+                        val keys = dObj.keys()
+                        while (keys.hasNext()) {
+                            val k = keys.next()
+                            delMap[k] = dObj.optLong(k, 0L)
+                        }
+                    }
                     add(
                         ShoppingListModel(
                             id = o.optString("id", UUID.randomUUID().toString()),
                             name = name,
                             emoji = o.optString("emoji", "🛒").ifBlank { "🛒" },
                             items = parseItemsArray(itemsArr),
+                            deletedIds = delMap,
                             roomCode = o.optString("roomCode", ""),
+                            useCustomFirebase = o.optBoolean("useCustomFirebase", false),
                             lastSyncedAt = o.optLong("lastSyncedAt", 0L),
                             updatedAt = o.optLong("updatedAt", System.currentTimeMillis())
                         )
@@ -250,61 +408,78 @@ class ShoppingStorage(private val context: Context) {
         private const val KEY_ITEMS_V1 = "items_json"
         private const val KEY_LISTS_V2 = "lists_v2_json"
         private const val KEY_HISTORY = "item_history_v2"
-        private const val KEY_THEME = "theme_mode"
-        private const val KEY_KEEP_SCREEN_ON = "keep_screen_on"
-        private const val KEY_GROUP_BY_AISLE = "group_by_aisle"
+        private const val KEY_CUSTOM_RECIPES = "custom_recipes_v3"
         private const val KEY_SORT = "sort_mode"
         private const val KEY_MEMBER_NAME = "member_name"
         private const val KEY_FIREBASE_URL = "firebase_url"
-        private const val KEY_AISLE_ORDER = "aisle_order"
         private const val KEY_ACTIVE_LIST_ID = "active_list_id"
+        private const val KEY_BG_SYNC_ENABLED = "bg_sync_enabled"
+        private const val KEY_DEVICE_ID = "device_id_v31"
+        private const val KEY_SEEN_EVENTS = "seen_events_v31"
+        private const val TOMBSTONE_TTL_MS = 30L * 24L * 60L * 60L * 1000L
 
         fun parseItemsArray(arr: JSONArray): List<ShoppingItem> {
             return buildList {
                 for (i in 0 until arr.length()) {
                     val obj = arr.optJSONObject(i) ?: continue
-                    val name = obj.optString("name", "").trim()
+                    val name = obj.optString("name", obj.optString("n", "")).trim()
                     if (name.isEmpty()) continue
-                    val created = obj.optLong("createdAt", System.currentTimeMillis())
+                    val created = obj.optLong("createdAt", obj.optLong("ca", System.currentTimeMillis()))
                     add(
                         ShoppingItem(
-                            id = obj.optString("id", UUID.randomUUID().toString()),
+                            id = obj.optString("id", obj.optString("i", UUID.randomUUID().toString())),
                             name = name,
-                            qty = obj.optInt("qty", 1).coerceIn(1, 999),
-                            unit = obj.optString("unit", ""),
-                            categoryId = obj.optString("cat", "diger"),
-                            note = obj.optString("note", ""),
-                            urgent = obj.optBoolean("urgent", false),
-                            done = obj.optBoolean("done", false),
+                            qty = obj.optInt("qty", obj.optInt("q", 1)).coerceIn(1, 999),
+                            unit = obj.optString("unit", obj.optString("u", "")),
+                            categoryId = obj.optString("cat", obj.optString("c", "diger")),
+                            note = obj.optString("note", obj.optString("nt", "")),
+                            urgent = obj.optBoolean("urgent", obj.optBoolean("ug", false)),
+                            done = obj.optBoolean("done", obj.optBoolean("d", false)),
                             photoPath = obj.optString("photoPath", ""),
-                            addedBy = obj.optString("addedBy", ""),
+                            addedBy = obj.optString("addedBy", obj.optString("ab", "")),
                             createdAt = created,
-                            updatedAt = obj.optLong("updatedAt", created)
+                            updatedAt = obj.optLong("updatedAt", obj.optLong("ua", created))
                         )
                     )
                 }
             }
         }
 
-        fun serializeItemsArray(items: List<ShoppingItem>, includeLocalPhoto: Boolean = true): JSONArray {
+        fun serializeItemsArray(items: List<ShoppingItem>, includeLocalPhoto: Boolean = true, compact: Boolean = false): JSONArray {
             val arr = JSONArray()
             items.forEach { item ->
-                arr.put(JSONObject().apply {
-                    put("id", item.id)
-                    put("name", item.name)
-                    put("qty", item.qty)
-                    put("unit", item.unit)
-                    put("cat", item.categoryId)
-                    put("note", item.note)
-                    put("urgent", item.urgent)
-                    put("done", item.done)
-                    if (includeLocalPhoto && item.photoPath.isNotBlank()) {
-                        put("photoPath", item.photoPath)
-                    }
-                    put("addedBy", item.addedBy)
-                    put("createdAt", item.createdAt)
-                    put("updatedAt", item.updatedAt)
-                })
+                if (compact) {
+                    arr.put(JSONObject().apply {
+                        put("i", item.id)
+                        put("n", item.name)
+                        if (item.qty != 1) put("q", item.qty)
+                        if (item.unit.isNotBlank()) put("u", item.unit)
+                        if (item.categoryId != "diger") put("c", item.categoryId)
+                        if (item.note.isNotBlank()) put("nt", item.note)
+                        if (item.urgent) put("ug", true)
+                        if (item.done) put("d", true)
+                        if (item.addedBy.isNotBlank()) put("ab", item.addedBy)
+                        put("ca", item.createdAt)
+                        put("ua", item.updatedAt)
+                    })
+                } else {
+                    arr.put(JSONObject().apply {
+                        put("id", item.id)
+                        put("name", item.name)
+                        put("qty", item.qty)
+                        put("unit", item.unit)
+                        put("cat", item.categoryId)
+                        put("note", item.note)
+                        put("urgent", item.urgent)
+                        put("done", item.done)
+                        if (includeLocalPhoto && item.photoPath.isNotBlank()) {
+                            put("photoPath", item.photoPath)
+                        }
+                        put("addedBy", item.addedBy)
+                        put("createdAt", item.createdAt)
+                        put("updatedAt", item.updatedAt)
+                    })
+                }
             }
             return arr
         }

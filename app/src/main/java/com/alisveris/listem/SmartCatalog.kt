@@ -19,19 +19,12 @@ object SmartCatalog {
     )
 
     val listEmojis = listOf("🛒", "🏠", "🥬", "🍗", "🎉", "🏕️", "🧼", "👶", "💊", "⚡")
-
+    val recipeEmojis = listOf("🍳", "🍝", "🍲", "🥗", "🥪", "🔥", "🥐", "🍽️", "🥙", "🍰")
     val commonUnits = listOf("adet", "kg", "g", "L", "mL", "paket", "kutu", "demet", "koli", "şişe")
 
     private val byId = defaultCategories.associateBy { it.id }
 
     fun find(id: String): ShoppingCategory = byId[id] ?: defaultCategories.last()
-
-    fun orderedCategories(customOrder: List<String>): List<ShoppingCategory> {
-        if (customOrder.isEmpty()) return defaultCategories
-        val ordered = customOrder.mapNotNull { byId[it] }
-        val remaining = defaultCategories.filter { cat -> ordered.none { it.id == cat.id } }
-        return ordered + remaining
-    }
 
     val builtInProducts: List<SuggestionItem> = listOf(
         // Manav & Sebze
@@ -63,6 +56,7 @@ object SmartCatalog {
         SuggestionItem("Avokado", "manav", "adet"),
         SuggestionItem("Armut", "manav", "kg"),
         SuggestionItem("Nar", "manav", "kg"),
+        SuggestionItem("Kivi", "manav", "kg"),
 
         // Fırın & Ekmek
         SuggestionItem("Ekmek", "firin", "adet"),
@@ -73,6 +67,7 @@ object SmartCatalog {
         SuggestionItem("Poğaça", "firin", "adet"),
         SuggestionItem("Yufka", "firin", "paket"),
         SuggestionItem("Galeta Unu", "firin", "paket"),
+        SuggestionItem("Hamburger Ekmeği", "firin", "paket"),
 
         // Süt & Kahvaltı
         SuggestionItem("Süt", "sut", "L"),
@@ -93,10 +88,12 @@ object SmartCatalog {
         SuggestionItem("Reçel", "sut", "kavanoz"),
         SuggestionItem("Fıstık Ezmesi", "sut", "kavanoz"),
         SuggestionItem("Krema", "sut", "paket"),
+        SuggestionItem("Çikolata Kreması", "sut", "kavanoz"),
 
         // Et, Tavuk & Balık
         SuggestionItem("Tavuk Göğsü", "et", "kg"),
         SuggestionItem("Tavuk But", "et", "kg"),
+        SuggestionItem("Tavuk Kanat", "et", "kg"),
         SuggestionItem("Dana Kıyma", "et", "g"),
         SuggestionItem("Kuşbaşı Et", "et", "g"),
         SuggestionItem("Köfte", "et", "paket"),
@@ -133,6 +130,7 @@ object SmartCatalog {
         SuggestionItem("Kabartma Tozu", "temel", "paket"),
         SuggestionItem("Vanilya", "temel", "paket"),
         SuggestionItem("Hazır Çorba", "temel", "paket"),
+        SuggestionItem("Konserve Mısır", "temel", "kutu"),
 
         // Atıştırmalık
         SuggestionItem("Çikolata", "atistirmalik", "adet"),
@@ -190,6 +188,129 @@ object SmartCatalog {
         SuggestionItem("Yağlı Kağıt", "temizlik", "adet")
     )
 
+    val builtInRecipes: List<MealRecipe> = listOf(
+        MealRecipe(
+            id = "rec_kahvalti",
+            name = "Pazar Kahvaltısı",
+            emoji = "🍳",
+            servings = 4,
+            ingredients = listOf(
+                RecipeIngredient("Yumurta", 1, "koli", "sut"),
+                RecipeIngredient("Beyaz Peynir", 1, "paket", "sut"),
+                RecipeIngredient("Kaşar Peyniri", 1, "paket", "sut"),
+                RecipeIngredient("Siyah Zeytin", 1, "paket", "sut"),
+                RecipeIngredient("Domates", 1, "kg", "manav"),
+                RecipeIngredient("Salatalık", 1, "kg", "manav"),
+                RecipeIngredient("Simit", 4, "adet", "firin"),
+                RecipeIngredient("Sucuk", 1, "paket", "et"),
+                RecipeIngredient("Tereyağı", 1, "paket", "sut")
+            )
+        ),
+        MealRecipe(
+            id = "rec_menemen",
+            name = "Menemen",
+            emoji = "🍅",
+            servings = 2,
+            ingredients = listOf(
+                RecipeIngredient("Domates", 4, "adet", "manav", "Olgun"),
+                RecipeIngredient("Yeşil Biber", 4, "adet", "manav"),
+                RecipeIngredient("Yumurta", 4, "adet", "sut"),
+                RecipeIngredient("Tereyağı", 1, "paket", "sut"),
+                RecipeIngredient("Kaşar Peyniri", 1, "paket", "sut", "İsteğe bağlı"),
+                RecipeIngredient("Ekmek", 1, "adet", "firin")
+            )
+        ),
+        MealRecipe(
+            id = "rec_makarna",
+            name = "Kremalı Mantarlı Tavuklu Makarna",
+            emoji = "🍝",
+            servings = 2,
+            ingredients = listOf(
+                RecipeIngredient("Makarna", 1, "paket", "temel"),
+                RecipeIngredient("Tavuk Göğsü", 500, "g", "et"),
+                RecipeIngredient("Mantar", 1, "paket", "manav"),
+                RecipeIngredient("Krema", 1, "paket", "sut"),
+                RecipeIngredient("Sarımsak", 1, "adet", "manav"),
+                RecipeIngredient("Kaşar Peyniri", 1, "paket", "sut")
+            )
+        ),
+        MealRecipe(
+            id = "rec_tavuk_sote",
+            name = "Tavuk Sote & Pilav",
+            emoji = "🍗",
+            servings = 3,
+            ingredients = listOf(
+                RecipeIngredient("Tavuk Göğsü", 1, "kg", "et"),
+                RecipeIngredient("Yeşil Biber", 4, "adet", "manav"),
+                RecipeIngredient("Kapya Biber", 2, "adet", "manav"),
+                RecipeIngredient("Domates", 3, "adet", "manav"),
+                RecipeIngredient("Soğan", 2, "adet", "manav"),
+                RecipeIngredient("Pirinç", 1, "kg", "temel"),
+                RecipeIngredient("Domates Salçası", 1, "kavanoz", "temel")
+            )
+        ),
+        MealRecipe(
+            id = "rec_karniyarik",
+            name = "Karnıyarık",
+            emoji = "🍆",
+            servings = 4,
+            ingredients = listOf(
+                RecipeIngredient("Patlıcan", 1, "kg", "manav", "Kemer patlıcan"),
+                RecipeIngredient("Dana Kıyma", 500, "g", "et"),
+                RecipeIngredient("Soğan", 2, "adet", "manav"),
+                RecipeIngredient("Domates", 3, "adet", "manav"),
+                RecipeIngredient("Yeşil Biber", 6, "adet", "manav"),
+                RecipeIngredient("Sarımsak", 1, "adet", "manav"),
+                RecipeIngredient("Maydanoz", 1, "demet", "manav"),
+                RecipeIngredient("Domates Salçası", 1, "kavanoz", "temel")
+            )
+        ),
+        MealRecipe(
+            id = "rec_mercimek",
+            name = "Mercimek Çorbası",
+            emoji = "🍲",
+            servings = 4,
+            ingredients = listOf(
+                RecipeIngredient("Kırmızı Mercimek", 1, "kg", "temel"),
+                RecipeIngredient("Soğan", 1, "adet", "manav"),
+                RecipeIngredient("Patates", 1, "adet", "manav"),
+                RecipeIngredient("Havuç", 1, "adet", "manav"),
+                RecipeIngredient("Limon", 2, "adet", "manav"),
+                RecipeIngredient("Tereyağı", 1, "paket", "sut")
+            )
+        ),
+        MealRecipe(
+            id = "rec_tost",
+            name = "Karışık Tost & Ayran",
+            emoji = "🥪",
+            servings = 2,
+            ingredients = listOf(
+                RecipeIngredient("Tost Ekmeği", 1, "paket", "firin"),
+                RecipeIngredient("Kaşar Peyniri", 1, "paket", "sut"),
+                RecipeIngredient("Sucuk", 1, "paket", "et"),
+                RecipeIngredient("Domates", 2, "adet", "manav"),
+                RecipeIngredient("Ayran", 1, "L", "icecek")
+            )
+        ),
+        MealRecipe(
+            id = "rec_mangal",
+            name = "Mangal & Piknik",
+            emoji = "🔥",
+            servings = 4,
+            ingredients = listOf(
+                RecipeIngredient("Tavuk Kanat", 1, "kg", "et"),
+                RecipeIngredient("Köfte", 2, "paket", "et"),
+                RecipeIngredient("Lavaş", 2, "paket", "firin"),
+                RecipeIngredient("Domates", 1, "kg", "manav"),
+                RecipeIngredient("Yeşil Biber", 1, "kg", "manav"),
+                RecipeIngredient("Soğan", 1, "kg", "manav"),
+                RecipeIngredient("Ayran", 2, "L", "icecek"),
+                RecipeIngredient("Peçete", 1, "paket", "temizlik"),
+                RecipeIngredient("Çöp Poşeti", 1, "paket", "temizlik")
+            )
+        )
+    )
+
     private val unitLookup = mapOf(
         "kg" to "kg", "kilo" to "kg", "kilogram" to "kg",
         "g" to "g", "gr" to "g", "gram" to "g",
@@ -199,7 +320,14 @@ object SmartCatalog {
         "paket" to "paket", "pk" to "paket", "pkt" to "paket",
         "kutu" to "kutu", "demet" to "demet", "bağ" to "demet",
         "koli" to "koli", "şişe" to "şişe", "sise" to "şişe",
-        "kavanoz" to "kavanoz", "dilim" to "dilim", "poşet" to "poşet"
+        "kavanoz" to "kavanoz", "dilim" to "dilim", "poşet" to "poşet",
+        "diş" to "diş", "bardak" to "bardak", "kaşık" to "kaşık"
+    )
+
+    private val turkishNumberWords = mapOf(
+        "bir" to "1", "iki" to "2", "üç" to "3", "dört" to "4",
+        "beş" to "5", "altı" to "6", "yedi" to "7", "sekiz" to "8",
+        "dokuz" to "9", "on" to "10", "on iki" to "12", "on beş" to "15", "yirmi" to "20"
     )
 
     fun guessCategory(
@@ -210,23 +338,20 @@ object SmartCatalog {
         val lower = name.trim().lowercase(trLocale)
         if (lower.isEmpty()) return fallback
 
-        // 1. User history exact or partial match
         history.firstOrNull { it.name.lowercase(trLocale) == lower }?.let { return it.categoryId }
 
-        // 2. Built-in catalog exact or substring match
         builtInProducts.firstOrNull { it.name.lowercase(trLocale) == lower }?.let { return it.categoryId }
         builtInProducts.firstOrNull {
             val prod = it.name.lowercase(trLocale)
             lower.contains(prod) || prod.contains(lower)
         }?.let { return it.categoryId }
 
-        // 3. Turkish keyword rules
         return when {
-            Regex("(domates|salatalık|biber|soğan|patates|elma|muz|portakal|limon|marul|maydanoz|meyve|sebze|havuç|çilek|avokado|üzüm|sarımsak|patlıcan|kabak|ıspanak|mantar|roka|dereotu|mandalina|armut|nar|kiraz|karpuz|kavun)").containsMatchIn(lower) -> "manav"
+            Regex("(domates|salatalık|biber|soğan|patates|elma|muz|portakal|limon|marul|maydanoz|meyve|sebze|havuç|çilek|avokado|üzüm|sarımsak|patlıcan|kabak|ıspanak|mantar|roka|dereotu|mandalina|armut|nar|kiraz|karpuz|kavun|kivi)").containsMatchIn(lower) -> "manav"
             Regex("(ekmek|simit|poğaça|börek|lavaş|yufka|pide|baget|kruvasan|galeta)").containsMatchIn(lower) -> "firin"
             Regex("(süt|yoğurt|peynir|yumurta|tereyağ|kaymak|zeytin|bal|reçel|tahin|pekmez|labne|lor|kaşar|krema|fıstık ezmesi)").containsMatchIn(lower) -> "sut"
-            Regex("(tavuk|et|kıyma|balık|sucuk|salam|sosis|köfte|biftek|hindi|bonfile|pastırma|somon|hamsi|ton balığı|ciğer|pirzola)").containsMatchIn(lower) -> "et"
-            Regex("(makarna|pirinç|bulgur|un|şeker|tuz|yağ|salça|mercimek|nohut|fasulye|yulaf|baharat|ketçap|mayonez|sirke|sos|çorba|şehriye|irmik|nişasta|maya)").containsMatchIn(lower) -> "temel"
+            Regex("(tavuk|et|kıyma|balık|sucuk|salam|sosis|köfte|biftek|hindi|bonfile|pastırma|somon|hamsi|ton balığı|ciğer|pirzola|kanat)").containsMatchIn(lower) -> "et"
+            Regex("(makarna|pirinç|bulgur|un|şeker|tuz|yağ|salça|mercimek|nohut|fasulye|yulaf|baharat|ketçap|mayonez|sirke|sos|çorba|şehriye|irmik|nişasta|maya|mısır)").containsMatchIn(lower) -> "temel"
             Regex("(cips|çikolata|bisküvi|gofret|kraker|kuruyemiş|fındık|fıstık|badem|ceviz|kek|dondurma|şekerleme|sakız|bar|çiğ köfte)").containsMatchIn(lower) -> "atistirmalik"
             Regex("(su|kola|gazoz|kahve|çay|meyve suyu|soda|maden suyu|şurup|enerji|ayran|kefir|limonata|ice tea)").containsMatchIn(lower) -> "icecek"
             Regex("(şampuan|duş jeli|diş macunu|diş fırça|sabun|deodorant|parfüm|ıslak mendil|pamuk|tıraş|krem|saç|ped|losyon)").containsMatchIn(lower) -> "kisisel"
@@ -243,11 +368,26 @@ object SmartCatalog {
     }
 
     /**
-     * Parses natural-language Turkish grocery input such as:
-     * - "2 kg domates"
-     * - "3 ekmek, 500 g kıyma, süt"
-     * - "domates 2 kg (olgun olsun)"
-     * - "2 kilo elma ve 1 paket makarna"
+     * Normalizes spoken Turkish numbers and half-kilo phrases before parsing.
+     * Example: "yarım kilo kıyma ve iki ekmek" -> "500 g kıyma, 2 ekmek"
+     */
+    private fun normalizeSpokenTurkish(input: String): String {
+        var s = input.trim()
+        s = s.replace(Regex("\\byarım\\s+(kilo|kg|kilogram)\\b", RegexOption.IGNORE_CASE), "500 g")
+        s = s.replace(Regex("\\bçeyrek\\s+(kilo|kg|kilogram)\\b", RegexOption.IGNORE_CASE), "250 g")
+        s = s.replace(Regex("\\byarım\\s+(litre|lt|l)\\b", RegexOption.IGNORE_CASE), "500 mL")
+        // Replace spoken number words when followed by a space and a word
+        turkishNumberWords.entries.sortedByDescending { it.key.length }.forEach { (word, digit) ->
+            s = s.replace(Regex("\\b$word\\b(?=\\s+[a-zA-ZçğıöşüÇĞİÖŞÜ])", RegexOption.IGNORE_CASE), digit)
+        }
+        return s
+    }
+
+    /**
+     * Parses natural-language Turkish grocery input (typed or spoken):
+     * - "2 kg domates, 3 ekmek (tam buğday)"
+     * - "iki kilo elma ve yarım kilo kıyma"
+     * - Multi-line recipe ingredients pasted directly
      */
     fun parseSmartInput(
         rawInput: String,
@@ -256,18 +396,18 @@ object SmartCatalog {
         activeFilter: String,
         history: List<HistoryEntry>
     ): List<ParsedEntry> {
-        val normalized = rawInput.trim()
+        val normalized = normalizeSpokenTurkish(rawInput)
         if (normalized.isEmpty()) return emptyList()
 
-        // Split by comma, semicolon, newline, or " ve " (only when used as list separator)
         val chunks = normalized
             .split(Regex("[,;\\n]+|\\s+ve\\s+", RegexOption.IGNORE_CASE))
-            .map { it.trim() }
+            .map { it.replace(Regex("^[\\s•\\-*✓✔★]+|^\\d+[.)]\\s+"), "").trim() }
             .filter { it.isNotEmpty() }
 
         val unitPattern = unitLookup.keys.sortedByDescending { it.length }.joinToString("|")
         val leadRegex = Regex("^(\\d+)\\s*(?:x\\s*)?($unitPattern)?\\s+(.+)$", RegexOption.IGNORE_CASE)
         val trailRegex = Regex("^(.+?)\\s+(\\d+)\\s*(?:x)?\\s*($unitPattern)?$", RegexOption.IGNORE_CASE)
+        val measureLeadRegex = Regex("^(\\d+(?:[.,/]\\d+)?)\\s*(su bardağı|çay bardağı|yemek kaşığı|tatlı kaşığı|çay kaşığı|tutam|avuç)\\s+(.+)$", RegexOption.IGNORE_CASE)
         val noteRegex = Regex("\\(([^)]+)\\)")
 
         return chunks.mapNotNull { rawChunk ->
@@ -283,10 +423,17 @@ object SmartCatalog {
             var unit = manualUnit.trim()
             var itemName = chunk
 
-            val leadMatch = leadRegex.matchEntire(chunk)
-            val trailMatch = if (leadMatch == null) trailRegex.matchEntire(chunk) else null
+            val measureMatch = measureLeadRegex.matchEntire(chunk)
+            val leadMatch = if (measureMatch == null) leadRegex.matchEntire(chunk) else null
+            val trailMatch = if (measureMatch == null && leadMatch == null) trailRegex.matchEntire(chunk) else null
 
             when {
+                measureMatch != null -> {
+                    val mAmount = measureMatch.groupValues[1]
+                    val mUnit = measureMatch.groupValues[2]
+                    itemName = measureMatch.groupValues[3].trim()
+                    extractedNote = listOf("$mAmount $mUnit", extractedNote).filter { it.isNotBlank() }.joinToString(" • ")
+                }
                 leadMatch != null -> {
                     qty = leadMatch.groupValues[1].toIntOrNull()?.coerceIn(1, 999) ?: 1
                     val matchedUnit = leadMatch.groupValues[2].lowercase(trLocale)
@@ -307,7 +454,6 @@ object SmartCatalog {
 
             if (itemName.isEmpty()) return@mapNotNull null
 
-            // Capitalize first letter nicely in Turkish
             val formattedName = itemName.replaceFirstChar {
                 if (it.isLowerCase()) it.titlecase(trLocale) else it.toString()
             }
@@ -330,23 +476,35 @@ object SmartCatalog {
         }
     }
 
+    /**
+     * Suggests items user frequently buys (count >= 2) that are NOT currently in the pending list.
+     */
+    fun suggestRestockItems(
+        history: List<HistoryEntry>,
+        existingPendingNames: Set<String>,
+        limit: Int = 6
+    ): List<HistoryEntry> {
+        return history
+            .filter { it.count >= 2 && it.name.lowercase(trLocale) !in existingPendingNames }
+            .sortedWith(compareByDescending<HistoryEntry> { it.count }.thenBy { it.lastUsedAt })
+            .take(limit)
+    }
+
     fun suggestItems(
         query: String,
         history: List<HistoryEntry>,
         existingPendingNames: Set<String>,
         limit: Int = 8
     ): List<SuggestionItem> {
-        val q = query.trim().lowercase(trLocale)
+        val q = normalizeSpokenTurkish(query).lowercase(trLocale)
         if (q.isEmpty()) return emptyList()
 
-        // Strip leading number/unit so typing "2 kg dom" still suggests "Domates"
         val cleanQ = q.replace(Regex("^\\d+\\s*(kg|kilo|g|gr|l|lt|adet|paket|kutu|demet|şişe)?\\s*"), "").trim()
         if (cleanQ.isEmpty()) return emptyList()
 
         val seen = HashSet<String>()
         val results = ArrayList<SuggestionItem>()
 
-        // 1. User history first (sorted by frequency)
         history
             .sortedByDescending { it.count }
             .filter { it.name.lowercase(trLocale).contains(cleanQ) }
@@ -357,7 +515,6 @@ object SmartCatalog {
                 }
             }
 
-        // 2. Built-in products (startsWith first, then contains)
         val starts = builtInProducts.filter { it.name.lowercase(trLocale).startsWith(cleanQ) }
         val contains = builtInProducts.filter {
             val l = it.name.lowercase(trLocale)

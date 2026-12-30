@@ -3,33 +3,61 @@ package com.alisveris.listem
 import android.util.Base64
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import org.json.JSONArray
 import org.json.JSONObject
 import java.io.ByteArrayInputStream
 import java.io.ByteArrayOutputStream
 import java.net.HttpURLConnection
 import java.net.URL
+import java.security.MessageDigest
+import java.security.SecureRandom
+import java.util.Locale
 import java.util.UUID
 import java.util.zip.GZIPInputStream
 import java.util.zip.GZIPOutputStream
+import javax.crypto.Cipher
+import javax.crypto.spec.GCMParameterSpec
+import javax.crypto.spec.SecretKeySpec
 
 data class MergeReport(
     val mergedList: ShoppingListModel,
     val addedCount: Int,
-    val updatedCount: Int
+    val updatedCount: Int,
+    val removedCount: Int,
+    val addedItemNames: List<String> = emptyList(),
+    val newlyDoneNames: List<String> = emptyList()
 )
 
 object FamilySyncManager {
     private const val CODE_PREFIX = "ALISVERIS2:"
+    private const val CLOUD_MSG_PREFIX = "AV3:"
+    const val NTFY_BASE = "https://ntfy.sh"
+    private const val MAX_CLOUD_PAYLOAD_BYTES = 3900
+
+    private val random = SecureRandom()
+    private val codeChars = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"
 
     fun generateRoomCode(): String {
-        val digits = (1000..9999).random()
-        return "EV-$digits"
+        val part1 = (1..4).map { codeChars[random.nextInt(codeChars.length)] }.joinToString("")
+        val part2 = (1..2).map { codeChars[random.nextInt(codeChars.length)] }.joinToString("")
+        return "EV-$part1-$part2"
     }
 
-    /**
-     * Builds a family-friendly WhatsApp/SMS message that is both human-readable AND contains
-     * a compressed sync token + deep link so another family member can import & merge in 1 tap.
-     */
+    fun normalizeRoomCode(raw: String): String {
+        return raw.trim().uppercase(Locale.US).replace(Regex("[^A-Z0-9-]"), "")
+    }
+
+    fun buildRoomInviteMessage(list: ShoppingListModel): String {
+        val code = normalizeRoomCode(list.roomCode)
+        return buildString {
+            appendLine("${list.emoji} ${list.name} — Canlı Aile Odası")
+            appendLine("Oda Kodu: $code")
+            appendLine()
+            appendLine("📲 Katılmak için uygulamada Aile Paylaşımı bölümüne girip bu kodu yazmanız veya aşağıdaki bağlantıya dokunmanız yeterli:")
+            appendLine("alisverislistem://room?code=$code")
+        }.trim()
+    }
+
     fun buildFamilyShareMessage(list: ShoppingListModel, includeDone: Boolean = false): String {
         val token = encodeListToken(list)
         val pending = list.items.filter { !it.done }
@@ -53,7 +81,7 @@ object FamilySyncManager {
                 done.forEach { item -> appendLine("✓ ${item.name}") }
             }
             appendLine()
-            appendLine("📲 Aile listesini uygulamada birleştirmek için bu mesajı kopyalayıp 'Aile Paylaşımı → Panodan Al' deyin:")
+            appendLine("📲 Uygulamada birleştirmek için bu mesajı kopyalayıp 'Aile Paylaşımı → Panodan Al' deyin:")
             appendLine("$CODE_PREFIX$token")
         }.trim()
     }
@@ -73,103 +101,162 @@ object FamilySyncManager {
     }
 
     fun encodeListToken(list: ShoppingListModel): String {
-        val json = serializeListForSync(list).toString()
-        val bos = ByteArrayOutputStream()
-        GZIPOutputStream(bos).use { gzip ->
-            gzip.write(json.toByteArray(Charsets.UTF_8))
-        }
-        return Base64.encodeToString(bos.toByteArray(), Base64.URL_SAFE or Base64.NO_WRAP)
+        val json = serializeEnvelope(SyncEnvelope(list = list), compact = true).toString()
+        val compressed = gzipBytes(json.toByteArray(Charsets.UTF_8))
+        return Base64.encodeToString(compressed, Base64.URL_SAFE or Base64.NO_WRAP)
     }
 
-    /**
-     * Extracts and decodes a shared list from a WhatsApp message, clipboard text, deep link, or raw JSON.
-     */
+    fun extractRoomCodeFromText(rawText: String): String? {
+        val linkMatch = Regex("alisverislistem://room\\?code=([A-Za-z0-9-]+)", RegexOption.IGNORE_CASE).find(rawText)
+        if (linkMatch != null) return normalizeRoomCode(linkMatch.groupValues[1])
+
+        val labelMatch = Regex("Oda Kodu\\s*:\\s*([A-Za-z0-9-]+)", RegexOption.IGNORE_CASE).find(rawText)
+        if (labelMatch != null) return normalizeRoomCode(labelMatch.groupValues[1])
+        return null
+    }
+
     fun decodeFromText(rawText: String): Result<ShoppingListModel> {
         return runCatching {
             val trimmed = rawText.trim()
             if (trimmed.isEmpty()) error("Metin boş.")
 
-            // Case 1: Deep link alisverislistem://import?d=...
-            val linkRegex = Regex("alisverislistem://import\\?d=([A-Za-z0-9_\\-=]+)")
+            val linkRegex = Regex("alisverislistem://import\\?d=([A-Za-z0-9_\\-=\\s]+)")
             val linkMatch = linkRegex.find(trimmed)
 
-            // Case 2: Embedded sync token ALISVERIS2:...
-            val codeRegex = Regex("ALISVERIS2:([A-Za-z0-9_\\-=]+)")
+            val codeRegex = Regex("ALISVERIS2:([A-Za-z0-9_\\-=\\s]+)")
             val codeMatch = codeRegex.find(trimmed)
 
             val jsonStr = when {
-                linkMatch != null -> gunzipBase64(linkMatch.groupValues[1])
-                codeMatch != null -> gunzipBase64(codeMatch.groupValues[1])
+                linkMatch != null -> gunzipBase64(linkMatch.groupValues[1].replace(Regex("\\s+"), ""))
+                codeMatch != null -> gunzipBase64(codeMatch.groupValues[1].replace(Regex("\\s+"), ""))
                 trimmed.startsWith("{") -> trimmed
                 else -> error("Geçerli bir aile paylaşım kodu bulunamadı.")
             }
-            deserializeListFromSync(JSONObject(jsonStr))
+            deserializeEnvelope(JSONObject(jsonStr)).list
         }
+    }
+
+    private fun gzipBytes(raw: ByteArray): ByteArray {
+        val bos = ByteArrayOutputStream()
+        GZIPOutputStream(bos).use { it.write(raw) }
+        return bos.toByteArray()
+    }
+
+    private fun gunzipBytes(compressed: ByteArray): ByteArray {
+        return GZIPInputStream(ByteArrayInputStream(compressed)).use { it.readBytes() }
     }
 
     private fun gunzipBase64(token: String): String {
         val bytes = Base64.decode(token, Base64.URL_SAFE)
-        return GZIPInputStream(ByteArrayInputStream(bytes)).use { it.readBytes().toString(Charsets.UTF_8) }
+        return gunzipBytes(bytes).toString(Charsets.UTF_8)
     }
 
-    fun serializeListForSync(list: ShoppingListModel): JSONObject {
+    fun serializeEnvelope(envelope: SyncEnvelope, compact: Boolean = true, maxTombstones: Int = 80): JSONObject {
+        val list = envelope.list
+        val delObj = JSONObject()
+        list.deletedIds.entries
+            .sortedByDescending { it.value }
+            .take(maxTombstones)
+            .forEach { (k, v) -> delObj.put(k, v) }
+
         return JSONObject().apply {
-            put("v", 2)
+            put("v", 4)
             put("id", list.id)
             put("name", list.name)
             put("emoji", list.emoji)
             put("roomCode", list.roomCode)
             put("updatedAt", list.updatedAt)
-            put("items", ShoppingStorage.serializeItemsArray(list.items, includeLocalPhoto = false))
+            if (envelope.eventId.isNotBlank()) put("eid", envelope.eventId)
+            if (envelope.actorDeviceId.isNotBlank()) put("dev", envelope.actorDeviceId)
+            if (envelope.actorName.isNotBlank()) put("act", envelope.actorName)
+            if (envelope.actionText.isNotBlank()) put("msg", envelope.actionText)
+            if (envelope.isPing) put("ping", true)
+            put("ts", envelope.sentAt)
+            if (delObj.length() > 0) put("del", delObj)
+            put("items", ShoppingStorage.serializeItemsArray(list.items, includeLocalPhoto = false, compact = compact))
         }
     }
 
-    fun deserializeListFromSync(obj: JSONObject): ShoppingListModel {
-        val itemsArr = obj.optJSONArray("items") ?: org.json.JSONArray()
-        return ShoppingListModel(
+    fun deserializeEnvelope(obj: JSONObject): SyncEnvelope {
+        val itemsArr = obj.optJSONArray("items") ?: JSONArray()
+        val delMap = HashMap<String, Long>()
+        (obj.optJSONObject("del") ?: obj.optJSONObject("deletedIds"))?.let { dObj ->
+            val keys = dObj.keys()
+            while (keys.hasNext()) {
+                val k = keys.next()
+                delMap[k] = dObj.optLong(k, 0L)
+            }
+        }
+        val list = ShoppingListModel(
             id = obj.optString("id", UUID.randomUUID().toString()),
             name = obj.optString("name", "Paylaşılan Liste").ifBlank { "Paylaşılan Liste" },
             emoji = obj.optString("emoji", "🛒").ifBlank { "🛒" },
             items = ShoppingStorage.parseItemsArray(itemsArr),
+            deletedIds = delMap,
             roomCode = obj.optString("roomCode", ""),
             updatedAt = obj.optLong("updatedAt", System.currentTimeMillis())
         )
+        return SyncEnvelope(
+            list = list,
+            eventId = obj.optString("eid", ""),
+            actorDeviceId = obj.optString("dev", ""),
+            actorName = obj.optString("act", ""),
+            actionText = obj.optString("msg", ""),
+            isPing = obj.optBoolean("ping", false),
+            sentAt = obj.optLong("ts", list.updatedAt)
+        )
     }
 
-    /**
-     * Smart timestamp-based merge between local list and incoming family list.
-     * Preserves local photos and newer item states so no family member overwrites another's additions.
-     */
     fun mergeLists(local: ShoppingListModel, incoming: ShoppingListModel): MergeReport {
-        val resultMap = LinkedHashMap<String, ShoppingItem>()
-        val nameIndex = HashMap<String, String>()
+        val combinedDeleted = HashMap<String, Long>(local.deletedIds)
+        incoming.deletedIds.forEach { (id, ts) ->
+            val cur = combinedDeleted[id] ?: 0L
+            if (ts > cur) combinedDeleted[id] = ts
+        }
 
+        val localById = local.items.associateBy { it.id }
+        val resultMap = LinkedHashMap<String, ShoppingItem>()
+        val nameToId = HashMap<String, String>()
+
+        var removed = 0
         local.items.forEach { item ->
-            resultMap[item.id] = item
-            nameIndex[item.name.trim().lowercase(SmartCatalog.trLocale)] = item.id
+            val delTs = combinedDeleted[item.id] ?: 0L
+            if (delTs >= item.updatedAt) {
+                removed++
+            } else {
+                resultMap[item.id] = item
+                nameToId[item.name.trim().lowercase(SmartCatalog.trLocale)] = item.id
+            }
         }
 
         var added = 0
         var updated = 0
+        val addedNames = mutableListOf<String>()
+        val newlyDone = mutableListOf<String>()
 
         incoming.items.forEach { inc ->
+            val delTs = combinedDeleted[inc.id] ?: 0L
+            if (delTs >= inc.updatedAt) return@forEach
+
             val keyName = inc.name.trim().lowercase(SmartCatalog.trLocale)
             val existingId = when {
                 resultMap.containsKey(inc.id) -> inc.id
-                nameIndex.containsKey(keyName) -> nameIndex[keyName]
+                nameToId.containsKey(keyName) -> nameToId[keyName]
                 else -> null
             }
 
             if (existingId == null) {
                 resultMap[inc.id] = inc
-                nameIndex[keyName] = inc.id
+                nameToId[keyName] = inc.id
                 added++
+                if (!inc.done) addedNames.add(inc.name)
             } else {
                 val cur = resultMap[existingId]!!
                 if (inc.updatedAt > cur.updatedAt) {
+                    if (!cur.done && inc.done) newlyDone.add(inc.name)
                     resultMap[existingId] = inc.copy(
                         id = cur.id,
-                        photoPath = cur.photoPath // keep local photo if any
+                        photoPath = localById[cur.id]?.photoPath ?: cur.photoPath
                     )
                     updated++
                 }
@@ -178,26 +265,149 @@ object FamilySyncManager {
 
         val merged = local.copy(
             items = resultMap.values.toList(),
+            deletedIds = combinedDeleted,
             updatedAt = maxOf(local.updatedAt, incoming.updatedAt),
             lastSyncedAt = System.currentTimeMillis()
         )
-        return MergeReport(merged, added, updated)
+        return MergeReport(merged, added, updated, removed, addedNames, newlyDone)
     }
 
-    // ---- Optional Live Family Room Sync via Firebase Realtime Database REST API ----
+    // ==========================================================
+    // Built-in Encrypted Always-On Cloud Relay (ntfy.sh + AES-256-GCM)
+    // ==========================================================
 
-    private fun buildRoomUrl(firebaseBaseUrl: String, roomCode: String): String {
+    private fun sha256(input: String): ByteArray {
+        return MessageDigest.getInstance("SHA-256").digest(input.toByteArray(Charsets.UTF_8))
+    }
+
+    fun deriveCloudTopic(roomCode: String): String {
+        val clean = normalizeRoomCode(roomCode)
+        require(clean.length >= 4) { "Oda kodu en az 4 karakter olmalı." }
+        val hashHex = sha256("alisveris_listem_v3_topic:$clean").joinToString("") { "%02x".format(it) }
+        return "al3_${hashHex.take(28)}"
+    }
+
+    fun encryptEnvelopeForRoom(roomCode: String, envelope: SyncEnvelope): String {
+        val clean = normalizeRoomCode(roomCode)
+        val key = SecretKeySpec(sha256("alisveris_listem_v3_key:$clean"), "AES")
+        val normalizedEnv = envelope.copy(list = envelope.list.copy(roomCode = clean))
+
+        fun buildPayload(maxTombstones: Int): String {
+            val json = serializeEnvelope(normalizedEnv, compact = true, maxTombstones = maxTombstones).toString()
+            val gz = gzipBytes(json.toByteArray(Charsets.UTF_8))
+            val iv = ByteArray(12).also { random.nextBytes(it) }
+            val cipher = Cipher.getInstance("AES/GCM/NoPadding")
+            cipher.init(Cipher.ENCRYPT_MODE, key, GCMParameterSpec(128, iv))
+            val ct = cipher.doFinal(gz)
+            val combined = ByteArray(iv.size + ct.size)
+            System.arraycopy(iv, 0, combined, 0, iv.size)
+            System.arraycopy(ct, 0, combined, iv.size, ct.size)
+            return CLOUD_MSG_PREFIX + Base64.encodeToString(combined, Base64.URL_SAFE or Base64.NO_WRAP)
+        }
+
+        var payload = buildPayload(80)
+        if (payload.length > MAX_CLOUD_PAYLOAD_BYTES) payload = buildPayload(20)
+        if (payload.length > MAX_CLOUD_PAYLOAD_BYTES) payload = buildPayload(0)
+        if (payload.length > MAX_CLOUD_PAYLOAD_BYTES) {
+            error("Liste çok büyük; eski alınan ürünleri temizleyip tekrar deneyin.")
+        }
+        return payload
+    }
+
+    fun decryptEnvelopeForRoom(roomCode: String, message: String): SyncEnvelope? {
+        if (!message.startsWith(CLOUD_MSG_PREFIX)) return null
+        return try {
+            val clean = normalizeRoomCode(roomCode)
+            val key = SecretKeySpec(sha256("alisveris_listem_v3_key:$clean"), "AES")
+            val combined = Base64.decode(message.removePrefix(CLOUD_MSG_PREFIX).trim(), Base64.URL_SAFE)
+            if (combined.size <= 16) return null
+            val iv = combined.copyOfRange(0, 12)
+            val ct = combined.copyOfRange(12, combined.size)
+            val cipher = Cipher.getInstance("AES/GCM/NoPadding")
+            cipher.init(Cipher.DECRYPT_MODE, key, GCMParameterSpec(128, iv))
+            val gz = cipher.doFinal(ct)
+            val jsonStr = gunzipBytes(gz).toString(Charsets.UTF_8)
+            deserializeEnvelope(JSONObject(jsonStr))
+        } catch (_: Exception) {
+            null
+        }
+    }
+
+    suspend fun pushEnvelopeToBuiltInCloud(roomCode: String, envelope: SyncEnvelope): Result<Unit> =
+        withContext(Dispatchers.IO) {
+            runCatching {
+                val topic = deriveCloudTopic(roomCode)
+                val payload = encryptEnvelopeForRoom(roomCode, envelope)
+                val url = URL("$NTFY_BASE/$topic")
+                val conn = (url.openConnection() as HttpURLConnection).apply {
+                    requestMethod = "POST"
+                    connectTimeout = 10_000
+                    readTimeout = 10_000
+                    doOutput = true
+                    setRequestProperty("Content-Type", "text/plain; charset=UTF-8")
+                    setRequestProperty("Cache", "yes")
+                    setRequestProperty("User-Agent", "AlisverisListemAndroid/3.1")
+                }
+                conn.outputStream.use { it.write(payload.toByteArray(Charsets.UTF_8)) }
+                val code = conn.responseCode
+                conn.disconnect()
+                if (code !in 200..299) error("Aile sunucusu yanıt vermedi (HTTP $code)")
+            }
+        }
+
+    suspend fun pullEnvelopesFromBuiltInCloud(roomCode: String): Result<List<SyncEnvelope>> =
+        withContext(Dispatchers.IO) {
+            runCatching {
+                val topic = deriveCloudTopic(roomCode)
+                val url = URL("$NTFY_BASE/$topic/json?poll=1&since=all")
+                val conn = (url.openConnection() as HttpURLConnection).apply {
+                    requestMethod = "GET"
+                    connectTimeout = 10_000
+                    readTimeout = 10_000
+                    setRequestProperty("User-Agent", "AlisverisListemAndroid/3.1")
+                }
+                val code = conn.responseCode
+                if (code !in 200..299) {
+                    conn.disconnect()
+                    error("Aile sunucusu yanıt vermedi (HTTP $code)")
+                }
+                val body = conn.inputStream.bufferedReader(Charsets.UTF_8).use { it.readText() }
+                conn.disconnect()
+
+                val results = ArrayList<SyncEnvelope>()
+                body.lineSequence().forEach { line ->
+                    val trimmed = line.trim()
+                    if (trimmed.startsWith("{")) {
+                        try {
+                            val env = JSONObject(trimmed)
+                            if (env.optString("event") == "message") {
+                                val msg = env.optString("message", "")
+                                decryptEnvelopeForRoom(roomCode, msg)?.let { results.add(it) }
+                            }
+                        } catch (_: Exception) {
+                        }
+                    }
+                }
+                results
+            }
+        }
+
+    // ==========================================================
+    // Optional Custom Firebase Realtime Database REST API
+    // ==========================================================
+
+    private fun buildFirebaseRoomUrl(firebaseBaseUrl: String, roomCode: String): String {
         val cleanBase = firebaseBaseUrl.trim().trimEnd('/')
-        val cleanRoom = roomCode.trim().uppercase().replace(Regex("[^A-Z0-9_-]"), "")
-        require(cleanBase.startsWith("https://")) { "Veritabanı adresi https:// ile başlamalı." }
-        require(cleanRoom.length >= 3) { "Oda kodu en az 3 karakter olmalı." }
+        val cleanRoom = normalizeRoomCode(roomCode)
+        require(cleanBase.startsWith("https://")) { "Firebase adresi https:// ile başlamalı." }
+        require(cleanRoom.length >= 4) { "Oda kodu en az 4 karakter olmalı." }
         return "$cleanBase/alisveris_rooms/$cleanRoom.json"
     }
 
-    suspend fun pushToLiveRoom(firebaseUrl: String, roomCode: String, list: ShoppingListModel): Result<Unit> =
+    suspend fun pushEnvelopeToFirebase(firebaseUrl: String, roomCode: String, envelope: SyncEnvelope): Result<Unit> =
         withContext(Dispatchers.IO) {
             runCatching {
-                val url = URL(buildRoomUrl(firebaseUrl, roomCode))
+                val url = URL(buildFirebaseRoomUrl(firebaseUrl, roomCode))
                 val conn = (url.openConnection() as HttpURLConnection).apply {
                     requestMethod = "PUT"
                     connectTimeout = 10_000
@@ -205,18 +415,19 @@ object FamilySyncManager {
                     doOutput = true
                     setRequestProperty("Content-Type", "application/json; charset=UTF-8")
                 }
-                val payload = serializeListForSync(list.copy(roomCode = roomCode.trim().uppercase())).toString()
+                val normalized = envelope.copy(list = envelope.list.copy(roomCode = normalizeRoomCode(roomCode)))
+                val payload = serializeEnvelope(normalized, compact = false).toString()
                 conn.outputStream.use { it.write(payload.toByteArray(Charsets.UTF_8)) }
                 val code = conn.responseCode
                 conn.disconnect()
-                if (code !in 200..299) error("Sunucu hatası (HTTP $code)")
+                if (code !in 200..299) error("Firebase hatası (HTTP $code)")
             }
         }
 
-    suspend fun pullFromLiveRoom(firebaseUrl: String, roomCode: String): Result<ShoppingListModel?> =
+    suspend fun pullEnvelopesFromFirebase(firebaseUrl: String, roomCode: String): Result<List<SyncEnvelope>> =
         withContext(Dispatchers.IO) {
             runCatching {
-                val url = URL(buildRoomUrl(firebaseUrl, roomCode))
+                val url = URL(buildFirebaseRoomUrl(firebaseUrl, roomCode))
                 val conn = (url.openConnection() as HttpURLConnection).apply {
                     requestMethod = "GET"
                     connectTimeout = 10_000
@@ -225,15 +436,91 @@ object FamilySyncManager {
                 val code = conn.responseCode
                 if (code !in 200..299) {
                     conn.disconnect()
-                    error("Sunucu hatası (HTTP $code)")
+                    error("Firebase hatası (HTTP $code)")
                 }
                 val body = conn.inputStream.bufferedReader(Charsets.UTF_8).use { it.readText() }.trim()
                 conn.disconnect()
                 if (body.isEmpty() || body == "null") {
-                    null
+                    emptyList()
                 } else {
-                    deserializeListFromSync(JSONObject(body))
+                    listOf(deserializeEnvelope(JSONObject(body)))
                 }
             }
         }
+
+    // ==========================================================
+    // Unified Atomic Sync + Action Push + Ping
+    // ==========================================================
+
+    suspend fun syncRoom(
+        localList: ShoppingListModel,
+        firebaseUrl: String,
+        deviceId: String,
+        actorName: String,
+        pushLocalChanges: Boolean,
+        actionText: String = "",
+        isPing: Boolean = false
+    ): Result<MergeReport> {
+        val code = normalizeRoomCode(localList.roomCode)
+        if (code.length < 4) return Result.failure(IllegalArgumentException("Geçerli bir oda kodu girin."))
+
+        val useFb = localList.useCustomFirebase && firebaseUrl.trim().startsWith("https://")
+        val pulledResult = if (useFb) pullEnvelopesFromFirebase(firebaseUrl, code) else pullEnvelopesFromBuiltInCloud(code)
+
+        return pulledResult.fold(
+            onFailure = { Result.failure(it) },
+            onSuccess = { remoteEnvelopes ->
+                var acc = localList.copy(roomCode = code)
+                var totalAdded = 0
+                var totalUpdated = 0
+                var totalRemoved = 0
+                val allAddedNames = mutableListOf<String>()
+                val allDoneNames = mutableListOf<String>()
+
+                remoteEnvelopes.forEach { env ->
+                    val rep = mergeLists(acc, env.list)
+                    acc = rep.mergedList
+                    totalAdded += rep.addedCount
+                    totalUpdated += rep.updatedCount
+                    totalRemoved += rep.removedCount
+                    allAddedNames.addAll(rep.addedItemNames)
+                    allDoneNames.addAll(rep.newlyDoneNames)
+                }
+
+                val latestRemoteTime = remoteEnvelopes.maxOfOrNull { it.list.updatedAt } ?: 0L
+                val shouldPush = pushLocalChanges || isPing || remoteEnvelopes.isEmpty() || acc.updatedAt > latestRemoteTime
+
+                if (shouldPush) {
+                    val outgoing = SyncEnvelope(
+                        list = acc,
+                        eventId = UUID.randomUUID().toString().replace("-", "").take(12),
+                        actorDeviceId = deviceId,
+                        actorName = actorName.trim(),
+                        actionText = actionText.trim(),
+                        isPing = isPing,
+                        sentAt = System.currentTimeMillis()
+                    )
+                    val pushRes = if (useFb) {
+                        pushEnvelopeToFirebase(firebaseUrl, code, outgoing)
+                    } else {
+                        pushEnvelopeToBuiltInCloud(code, outgoing)
+                    }
+                    if (pushRes.isFailure) {
+                        return Result.failure(pushRes.exceptionOrNull() ?: Exception("Sunucuya yazılamadı"))
+                    }
+                }
+
+                Result.success(
+                    MergeReport(
+                        mergedList = acc.copy(lastSyncedAt = System.currentTimeMillis()),
+                        addedCount = totalAdded,
+                        updatedCount = totalUpdated,
+                        removedCount = totalRemoved,
+                        addedItemNames = allAddedNames,
+                        newlyDoneNames = allDoneNames
+                    )
+                )
+            }
+        )
+    }
 }

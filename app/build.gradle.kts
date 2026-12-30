@@ -12,8 +12,8 @@ android {
         applicationId = "com.alisveris.listem"
         minSdk = 24
         targetSdk = 35
-        versionCode = 2
-        versionName = "2.0.0"
+        versionCode = 7
+        versionName = "3.3.0"
 
         vectorDrawables {
             useSupportLibrary = true
@@ -63,6 +63,9 @@ dependencies {
     implementation("androidx.compose.ui:ui-tooling-preview")
     implementation("androidx.compose.material3:material3")
     implementation("androidx.compose.material:material-icons-extended")
+
+    // On-device offline OCR for Instagram recipe screenshots (supports Turkish Latin script)
+    implementation("com.google.mlkit:text-recognition:16.0.1")
 
     debugImplementation("androidx.compose.ui:ui-tooling")
 }

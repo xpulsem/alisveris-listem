@@ -3,4 +3,5 @@
     <cache-path name="shared_images" path="shared_images/" />
     <cache-path name="shared_lists" path="shared_lists/" />
     <files-path name="item_photos" path="item_photos/" />
+    <files-path name="recipe_photos" path="recipe_photos/" />
 </paths>

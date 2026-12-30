@@ -118,6 +118,7 @@ import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import androidx.core.content.ContextCompat
@@ -354,36 +355,55 @@ private fun ShoppingAppScreen(
         }
     }
 
+    val pushJobs = remember { mutableMapOf<String, Job>() }
+
     fun runLiveSync(
         targetListId: String,
         pushLocalChanges: Boolean,
         silent: Boolean,
         actionText: String = "",
-        isPing: Boolean = false
+        isPing: Boolean = false,
+        fullPull: Boolean = true
     ) {
         scope.launch {
-            SyncEventBus.storageMutex.withLock {
-                val target = latestLists.firstOrNull { it.id == targetListId } ?: return@withLock
+            SyncEventBus.networkMutex.withLock {
+                val target = SyncEventBus.withStorageLock {
+                    storage.loadLists().firstOrNull { it.id == targetListId }
+                } ?: return@withLock
+
                 if (target.roomCode.isBlank()) {
                     SyncEventBus.clearRoomState(targetListId)
                     return@withLock
                 }
+
                 SyncEventBus.updateRoomState(targetListId, SyncState.SYNCING, null)
-                val res = FamilySyncManager.syncRoom(
-                    localList = target,
-                    firebaseUrl = latestSettings.firebaseUrl,
-                    deviceId = deviceId,
-                    actorName = latestSettings.memberName,
-                    pushLocalChanges = pushLocalChanges,
-                    actionText = actionText,
-                    isPing = isPing
-                )
+                val useFastPush = !fullPull && pushLocalChanges && !isPing && SyncEventBus.isStreamConnected(targetListId)
+                val res = if (useFastPush) {
+                    FamilySyncManager.pushLatestLocal(
+                        storage = storage,
+                        targetListId = targetListId,
+                        firebaseUrl = latestSettings.firebaseUrl,
+                        deviceId = deviceId,
+                        actorName = latestSettings.memberName,
+                        actionText = actionText,
+                        isPing = false
+                    )
+                } else {
+                    FamilySyncManager.syncRoomFull(
+                        storage = storage,
+                        targetListId = targetListId,
+                        firebaseUrl = latestSettings.firebaseUrl,
+                        deviceId = deviceId,
+                        actorName = latestSettings.memberName,
+                        pushLocalChanges = pushLocalChanges,
+                        actionText = actionText,
+                        isPing = isPing
+                    )
+                }
+
                 res.onSuccess { report ->
-                    val updatedAll = latestLists.map {
-                        if (it.id == targetListId) report.mergedList else it
-                    }
-                    lists = updatedAll
-                    storage.saveLists(updatedAll)
+                    val freshAll = SyncEventBus.withStorageLock { storage.loadLists() }
+                    lists = freshAll
                     SyncEventBus.updateRoomState(targetListId, SyncState.CONNECTED, null)
                     if (!silent) {
                         if (isPing) {
@@ -409,6 +429,22 @@ private fun ShoppingAppScreen(
         }
     }
 
+    fun scheduleCloudPush(targetListId: String, actionText: String) {
+        pushJobs[targetListId]?.cancel()
+        pushJobs[targetListId] = scope.launch {
+            // Short coalesce window merges rapid +/- or multi-delete taps into one clean push
+            delay(250L)
+            val streamAlive = SyncEventBus.isStreamConnected(targetListId)
+            runLiveSync(
+                targetListId = targetListId,
+                pushLocalChanges = true,
+                silent = true,
+                actionText = actionText,
+                fullPull = !streamAlive
+            )
+        }
+    }
+
     fun persistLists(
         updated: List<ShoppingListModel>,
         triggerCloudPush: Boolean = true,
@@ -417,12 +453,11 @@ private fun ShoppingAppScreen(
         val safeLists = updated.ifEmpty {
             listOf(ShoppingListModel("list_main", "Haftalık Market", "🛒"))
         }
-        lists = safeLists
-        scope.launch {
-            SyncEventBus.storageMutex.withLock {
-                storage.saveLists(safeLists)
-            }
+        // Save synchronously under fast storageLock so disk/SharedPreferences is NEVER behind UI state
+        SyncEventBus.withStorageLock {
+            storage.saveLists(safeLists)
         }
+        lists = safeLists
         if (safeLists.none { it.id == activeListId }) {
             activeListId = safeLists.first().id
             onUpdateSettings(settings.copy(activeListId = activeListId))
@@ -430,7 +465,7 @@ private fun ShoppingAppScreen(
         if (triggerCloudPush) {
             val cur = safeLists.firstOrNull { it.id == activeListId }
             if (cur != null && cur.roomCode.isNotBlank()) {
-                runLiveSync(cur.id, pushLocalChanges = true, silent = true, actionText = actionText)
+                scheduleCloudPush(cur.id, actionText)
             }
         }
     }
@@ -440,10 +475,26 @@ private fun ShoppingAppScreen(
         actionText: String = "",
         transform: (ShoppingListModel) -> ShoppingListModel
     ) {
-        val updated = latestLists.map {
-            if (it.id == latestActiveListId) transform(it).copy(updatedAt = System.currentTimeMillis()) else it
+        val targetId = latestActiveListId
+        val updated = SyncEventBus.withStorageLock {
+            val currentAll = storage.loadLists()
+            val nextAll = currentAll.map { list ->
+                if (list.id == targetId) {
+                    val transformed = transform(list)
+                    val monoTs = FamilySyncManager.nextTimestamp(transformed, list.updatedAt)
+                    transformed.copy(updatedAt = monoTs)
+                } else list
+            }
+            storage.saveLists(nextAll)
+            nextAll
         }
-        persistLists(updated, triggerCloudPush, actionText)
+        lists = updated
+        if (triggerCloudPush) {
+            val cur = updated.firstOrNull { it.id == targetId }
+            if (cur != null && cur.roomCode.isNotBlank()) {
+                scheduleCloudPush(cur.id, actionText)
+            }
+        }
     }
 
     fun showUndoSnackbar(message: String, previousLists: List<ShoppingListModel>) {
@@ -455,54 +506,113 @@ private fun ShoppingAppScreen(
                 duration = SnackbarDuration.Short
             )
             if (result == SnackbarResult.ActionPerformed) {
-                val now = System.currentTimeMillis()
-                val bumped = previousLists.map { list ->
-                    if (list.id == latestActiveListId) {
-                        list.copy(
-                            items = list.items.map { it.copy(updatedAt = now) },
-                            updatedAt = now
+                val targetId = latestActiveListId
+                val updated = SyncEventBus.withStorageLock {
+                    val currentAll = storage.loadLists()
+                    val curTarget = currentAll.firstOrNull { it.id == targetId }
+                    val prevTarget = previousLists.firstOrNull { it.id == targetId }
+                    val nextAll = if (curTarget != null && prevTarget != null) {
+                        val ts = FamilySyncManager.nextTimestamp(curTarget, prevTarget.updatedAt)
+                        val restored = curTarget.copy(
+                            items = prevTarget.items.mapIndexed { idx, it -> it.copy(updatedAt = ts + idx) },
+                            updatedAt = ts + prevTarget.items.size + 1L
                         )
-                    } else list
+                        currentAll.map { if (it.id == targetId) restored else it }
+                    } else {
+                        previousLists
+                    }
+                    storage.saveLists(nextAll)
+                    nextAll
                 }
-                persistLists(bumped, triggerCloudPush = true, actionText = "Son işlemi geri aldı")
+                lists = updated
+                val cur = updated.firstOrNull { it.id == targetId }
+                if (cur != null && cur.roomCode.isNotBlank()) {
+                    scheduleCloudPush(cur.id, "Son işlemi geri aldı")
+                }
+            }
+        }
+    }
+
+    fun showSurgicalUndoDelete(message: String, targetListId: String, deletedItems: List<ShoppingItem>) {
+        if (deletedItems.isEmpty()) return
+        scope.launch {
+            snackbarHostState.currentSnackbarData?.dismiss()
+            val result = snackbarHostState.showSnackbar(
+                message = message,
+                actionLabel = "Geri al",
+                duration = SnackbarDuration.Short
+            )
+            if (result == SnackbarResult.ActionPerformed) {
+                val updated = SyncEventBus.withStorageLock {
+                    val currentAll = storage.loadLists()
+                    val nextAll = currentAll.map { list ->
+                        if (list.id != targetListId) return@map list
+                        val baseTs = FamilySyncManager.nextTimestamp(list)
+                        val existingIds = list.items.map { it.id }.toSet()
+                        val toRestore = deletedItems
+                            .filterNot { it.id in existingIds }
+                            .mapIndexed { idx, item -> item.copy(updatedAt = baseTs + idx) }
+                        list.copy(
+                            items = toRestore + list.items,
+                            updatedAt = baseTs + toRestore.size + 1L
+                        )
+                    }
+                    storage.saveLists(nextAll)
+                    nextAll
+                }
+                lists = updated
+                val cur = updated.firstOrNull { it.id == targetListId }
+                if (cur != null && cur.roomCode.isNotBlank()) {
+                    scheduleCloudPush(cur.id, "Silinen ürünü geri aldı")
+                }
             }
         }
     }
 
     fun deleteItemsFromActive(idsToDelete: Set<String>, toastLabel: String, actionText: String = "") {
         if (idsToDelete.isEmpty()) return
-        val prev = latestLists
-        val now = System.currentTimeMillis()
+        val targetId = latestActiveListId
+        var removedSnapshot: List<ShoppingItem> = emptyList()
+
         updateActiveList(actionText = actionText.ifBlank { toastLabel }) { list ->
+            val removed = list.items.filter { it.id in idsToDelete }
+            removedSnapshot = removed
+            val surviving = list.items.filterNot { it.id in idsToDelete }
+            val delTs = FamilySyncManager.nextTimestamp(list)
+
             val newDeleted = list.deletedIds.toMutableMap()
-            idsToDelete.forEach { newDeleted[it] = now }
+            val deletedNameKeys = HashSet<String>()
+            removed.forEach { item ->
+                newDeleted[item.id] = delTs
+                val nk = FamilySyncManager.nameTombstoneKey(item.name)
+                newDeleted[nk] = delTs
+                deletedNameKeys.add(nk)
+            }
+
+            // If another item with the same name remains (e.g. deleted completed "Süt" while pending "Süt" exists),
+            // bump its timestamp above delTs so it survives every merge cleanly.
+            val safeSurviving = surviving.map { item ->
+                if (FamilySyncManager.nameTombstoneKey(item.name) in deletedNameKeys) {
+                    item.copy(updatedAt = delTs + 1L)
+                } else {
+                    item
+                }
+            }
+
             list.copy(
-                items = list.items.filterNot { it.id in idsToDelete },
-                deletedIds = newDeleted
+                items = safeSurviving,
+                deletedIds = newDeleted,
+                updatedAt = delTs + 2L
             )
         }
-        showUndoSnackbar(toastLabel, prev)
+        showSurgicalUndoDelete(toastLabel, targetId, removedSnapshot)
     }
 
     fun addParsedItems(entries: List<ParsedEntry>) {
         if (entries.isEmpty()) return
-        val now = System.currentTimeMillis()
         var currentHistory = history
-        val newItems = entries.mapIndexed { idx, entry ->
+        entries.forEach { entry ->
             currentHistory = storage.recordHistory(currentHistory, entry.name, entry.categoryId, entry.unit)
-            ShoppingItem(
-                id = UUID.randomUUID().toString(),
-                name = entry.name,
-                qty = entry.qty,
-                unit = entry.unit,
-                categoryId = entry.categoryId,
-                note = entry.note,
-                urgent = false,
-                done = false,
-                addedBy = latestSettings.memberName.trim(),
-                createdAt = now + idx,
-                updatedAt = now + idx
-            )
         }
         history = currentHistory
 
@@ -516,23 +626,40 @@ private fun ShoppingAppScreen(
         }
 
         updateActiveList(actionText = actionSummary) { list ->
+            val baseTs = FamilySyncManager.nextTimestamp(list)
             val mutable = list.items.toMutableList()
-            newItems.forEach { fresh ->
+            entries.forEachIndexed { idx, entry ->
+                val itemTs = baseTs + idx
                 val dupIdx = mutable.indexOfFirst {
-                    !it.done && it.name.equals(fresh.name, ignoreCase = true) && it.unit.equals(fresh.unit, ignoreCase = true)
+                    !it.done && it.name.equals(entry.name, ignoreCase = true) && it.unit.equals(entry.unit, ignoreCase = true)
                 }
                 if (dupIdx >= 0) {
                     val cur = mutable[dupIdx]
                     mutable[dupIdx] = cur.copy(
-                        qty = (cur.qty + fresh.qty).coerceAtMost(999),
-                        note = fresh.note.ifBlank { cur.note },
-                        updatedAt = System.currentTimeMillis()
+                        qty = (cur.qty + entry.qty).coerceAtMost(999),
+                        note = entry.note.ifBlank { cur.note },
+                        updatedAt = maxOf(itemTs, cur.updatedAt + 1L)
                     )
                 } else {
-                    mutable.add(0, fresh)
+                    mutable.add(
+                        0,
+                        ShoppingItem(
+                            id = UUID.randomUUID().toString(),
+                            name = entry.name,
+                            qty = entry.qty,
+                            unit = entry.unit,
+                            categoryId = entry.categoryId,
+                            note = entry.note,
+                            urgent = false,
+                            done = false,
+                            addedBy = latestSettings.memberName.trim(),
+                            createdAt = itemTs,
+                            updatedAt = itemTs
+                        )
+                    )
                 }
             }
-            list.copy(items = mutable)
+            list.copy(items = mutable, updatedAt = baseTs + entries.size + 1L)
         }
         haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
     }
@@ -561,15 +688,19 @@ private fun ShoppingAppScreen(
         if (useCustomFb) {
             onUpdateSettings(latestSettings.copy(firebaseUrl = fbUrl.trim()))
         }
-        val updated = latestLists.map {
-            if (it.id == latestActiveListId) {
-                it.copy(roomCode = cleanCode, useCustomFirebase = useCustomFb, updatedAt = System.currentTimeMillis())
-            } else it
+        val targetId = latestActiveListId
+        val updated = SyncEventBus.withStorageLock {
+            val next = storage.loadLists().map {
+                if (it.id == targetId) {
+                    it.copy(roomCode = cleanCode, useCustomFirebase = useCustomFb)
+                } else it
+            }
+            storage.saveLists(next)
+            next
         }
         lists = updated
-        storage.saveLists(updated)
         FamilySyncService.refresh(context)
-        runLiveSync(latestActiveListId, pushLocalChanges = true, silent = false)
+        runLiveSync(targetId, pushLocalChanges = true, silent = false, fullPull = true)
     }
 
     fun importFamilyPayload(rawText: String) {
@@ -580,21 +711,22 @@ private fun ShoppingAppScreen(
         }
         val decoded = FamilySyncManager.decodeFromText(rawText)
         decoded.onSuccess { incoming ->
-            val cur = latestLists.firstOrNull { it.id == latestActiveListId } ?: return@onSuccess
-            val report = FamilySyncManager.mergeLists(cur, incoming)
-            updateActiveList(actionText = "Paylaşılan listeyi birleştirdi") { report.mergedList }
-            showMessage("Liste birleştirildi: ${report.addedCount} yeni, ${report.updatedCount} güncel")
+            var reportSummary = ""
+            updateActiveList(actionText = "Paylaşılan listeyi birleştirdi") { cur ->
+                val report = FamilySyncManager.mergeLists(cur, incoming)
+                reportSummary = "Liste birleştirildi: ${report.addedCount} yeni, ${report.updatedCount} güncel"
+                report.mergedList
+            }
+            if (reportSummary.isNotBlank()) showMessage(reportSummary)
         }.onFailure { err ->
             showMessage(err.message ?: "Paylaşım kodu okunamadı.")
         }
     }
 
-    // Listen to instant updates pushed by Always-On FamilySyncService
+    // Listen to instant updates pushed by Always-On FamilySyncService or full sync
     LaunchedEffect(Unit) {
         SyncEventBus.listsChanged.collect {
-            SyncEventBus.storageMutex.withLock {
-                lists = storage.loadLists()
-            }
+            lists = SyncEventBus.withStorageLock { storage.loadLists() }
         }
     }
 
@@ -721,10 +853,10 @@ private fun ShoppingAppScreen(
         FamilySyncService.refresh(context)
         if (activeList.roomCode.isNotBlank()) {
             if (!settings.backgroundSyncEnabled) {
-                runLiveSync(activeList.id, pushLocalChanges = false, silent = true)
+                runLiveSync(activeList.id, pushLocalChanges = false, silent = true, fullPull = true)
                 while (true) {
                     delay(5_000L)
-                    runLiveSync(activeList.id, pushLocalChanges = false, silent = true)
+                    runLiveSync(activeList.id, pushLocalChanges = false, silent = true, fullPull = true)
                 }
             }
         } else {
@@ -786,9 +918,10 @@ private fun ShoppingAppScreen(
             val savedPath = storage.saveItemPhoto(uri)
             if (savedPath != null) {
                 if (target.photoPath.isNotBlank()) storage.deletePhotoFile(target.photoPath)
-                val updatedItem = target.copy(photoPath = savedPath, updatedAt = System.currentTimeMillis())
-                editingItem = updatedItem
                 updateActiveList { list ->
+                    val ts = FamilySyncManager.nextTimestamp(list, target.updatedAt)
+                    val updatedItem = target.copy(photoPath = savedPath, updatedAt = ts)
+                    editingItem = updatedItem
                     list.copy(items = list.items.map { if (it.id == updatedItem.id) updatedItem else it })
                 }
                 showMessage("Ürün fotoğrafı eklendi")
@@ -1019,9 +1152,10 @@ private fun ShoppingAppScreen(
                                 onClick = {
                                     topMenuOpen = false
                                     val prev = latestLists
-                                    updateActiveList { list ->
-                                        list.copy(items = list.items.map {
-                                            it.copy(done = false, updatedAt = System.currentTimeMillis())
+                                    updateActiveList(actionText = "Listeyi yeni alışverişe hazırladı") { list ->
+                                        val ts = FamilySyncManager.nextTimestamp(list)
+                                        list.copy(items = list.items.mapIndexed { idx, it ->
+                                            it.copy(done = false, updatedAt = ts + idx)
                                         })
                                     }
                                     showUndoSnackbar("Liste yeni alışverişe hazırlandı", prev)
@@ -1244,9 +1378,10 @@ private fun ShoppingAppScreen(
                                         OutlinedButton(
                                             onClick = {
                                                 val prev = latestLists
-                                                updateActiveList { list ->
-                                                    list.copy(items = list.items.map {
-                                                        it.copy(done = false, updatedAt = System.currentTimeMillis())
+                                                updateActiveList(actionText = "Listeyi tekrar kullanıma hazırladı") { list ->
+                                                    val ts = FamilySyncManager.nextTimestamp(list)
+                                                    list.copy(items = list.items.mapIndexed { idx, it ->
+                                                        it.copy(done = false, updatedAt = ts + idx)
                                                     })
                                                 }
                                                 showUndoSnackbar("Liste tekrar kullanıma hazır", prev)
@@ -1291,23 +1426,26 @@ private fun ShoppingAppScreen(
                                     val nextDone = !item.done
                                     val act = if (nextDone) "${item.name} ürününü aldı ✓" else "${item.name} ürününü geri aldı"
                                     updateActiveList(actionText = act) { list ->
+                                        val ts = FamilySyncManager.nextTimestamp(list, item.updatedAt)
                                         list.copy(items = list.items.map {
-                                            if (it.id == item.id) it.copy(done = nextDone, updatedAt = System.currentTimeMillis()) else it
+                                            if (it.id == item.id) it.copy(done = nextDone, updatedAt = ts) else it
                                         })
                                     }
                                 },
                                 onInc = {
                                     updateActiveList { list ->
+                                        val ts = FamilySyncManager.nextTimestamp(list, item.updatedAt)
                                         list.copy(items = list.items.map {
-                                            if (it.id == item.id) it.copy(qty = (it.qty + 1).coerceAtMost(999), updatedAt = System.currentTimeMillis()) else it
+                                            if (it.id == item.id) it.copy(qty = (it.qty + 1).coerceAtMost(999), updatedAt = ts) else it
                                         })
                                     }
                                 },
                                 onDec = {
                                     if (item.qty > 1) {
                                         updateActiveList { list ->
+                                            val ts = FamilySyncManager.nextTimestamp(list, item.updatedAt)
                                             list.copy(items = list.items.map {
-                                                if (it.id == item.id) it.copy(qty = it.qty - 1, updatedAt = System.currentTimeMillis()) else it
+                                                if (it.id == item.id) it.copy(qty = it.qty - 1, updatedAt = ts) else it
                                             })
                                         }
                                     } else {
@@ -1377,23 +1515,26 @@ private fun ShoppingAppScreen(
                                         val nextDone = !item.done
                                         val act = if (nextDone) "${item.name} ürününü aldı ✓" else "${item.name} ürününü geri aldı"
                                         updateActiveList(actionText = act) { list ->
+                                            val ts = FamilySyncManager.nextTimestamp(list, item.updatedAt)
                                             list.copy(items = list.items.map {
-                                                if (it.id == item.id) it.copy(done = nextDone, updatedAt = System.currentTimeMillis()) else it
+                                                if (it.id == item.id) it.copy(done = nextDone, updatedAt = ts) else it
                                             })
                                         }
                                     },
                                     onInc = {
                                         updateActiveList { list ->
+                                            val ts = FamilySyncManager.nextTimestamp(list, item.updatedAt)
                                             list.copy(items = list.items.map {
-                                                if (it.id == item.id) it.copy(qty = (it.qty + 1).coerceAtMost(999), updatedAt = System.currentTimeMillis()) else it
+                                                if (it.id == item.id) it.copy(qty = (it.qty + 1).coerceAtMost(999), updatedAt = ts) else it
                                             })
                                         }
                                     },
                                     onDec = {
                                         if (item.qty > 1) {
                                             updateActiveList { list ->
+                                                val ts = FamilySyncManager.nextTimestamp(list, item.updatedAt)
                                                 list.copy(items = list.items.map {
-                                                    if (it.id == item.id) it.copy(qty = it.qty - 1, updatedAt = System.currentTimeMillis()) else it
+                                                    if (it.id == item.id) it.copy(qty = it.qty - 1, updatedAt = ts) else it
                                                 })
                                             }
                                         } else {
@@ -1700,17 +1841,21 @@ private fun ShoppingAppScreen(
                 connectToRoom(code, useFb, fbUrl)
             },
             onDisconnectLiveRoom = {
-                val updated = latestLists.map {
-                    if (it.id == activeList.id) it.copy(roomCode = "", useCustomFirebase = false, updatedAt = System.currentTimeMillis()) else it
+                pushJobs[activeList.id]?.cancel()
+                val updated = SyncEventBus.withStorageLock {
+                    val next = storage.loadLists().map {
+                        if (it.id == activeList.id) it.copy(roomCode = "", useCustomFirebase = false) else it
+                    }
+                    storage.saveLists(next)
+                    next
                 }
                 lists = updated
-                storage.saveLists(updated)
                 SyncEventBus.clearRoomState(activeList.id)
                 FamilySyncService.refresh(context)
                 showMessage("Canlı aile odasından ayrıldın")
             },
             onManualLiveSync = {
-                runLiveSync(activeList.id, pushLocalChanges = true, silent = false)
+                runLiveSync(activeList.id, pushLocalChanges = true, silent = false, fullPull = true)
             }
         )
     }
@@ -1727,16 +1872,18 @@ private fun ShoppingAppScreen(
             },
             onMoveToList = { targetId ->
                 editingItem = null
-                val now = System.currentTimeMillis()
-                val moved = current.copy(updatedAt = now)
-                persistLists(lists.map { list ->
+                val allCur = SyncEventBus.withStorageLock { storage.loadLists() }
+                val srcList = allCur.firstOrNull { it.id == activeList.id } ?: activeList
+                val delTs = FamilySyncManager.nextTimestamp(srcList, current.updatedAt)
+                val moved = current.copy(updatedAt = delTs + 1L)
+                persistLists(allCur.map { list ->
                     when (list.id) {
                         activeList.id -> list.copy(
                             items = list.items.filterNot { it.id == current.id },
-                            deletedIds = list.deletedIds + (current.id to now),
-                            updatedAt = now
+                            deletedIds = list.deletedIds + (current.id to delTs) + (FamilySyncManager.nameTombstoneKey(current.name) to delTs),
+                            updatedAt = delTs
                         )
-                        targetId -> list.copy(items = listOf(moved) + list.items, updatedAt = now)
+                        targetId -> list.copy(items = listOf(moved) + list.items, updatedAt = delTs + 1L)
                         else -> list
                     }
                 })
@@ -1747,9 +1894,10 @@ private fun ShoppingAppScreen(
             },
             onRemovePhoto = {
                 storage.deletePhotoFile(current.photoPath)
-                val updated = current.copy(photoPath = "", updatedAt = System.currentTimeMillis())
-                editingItem = updated
                 updateActiveList { list ->
+                    val ts = FamilySyncManager.nextTimestamp(list, current.updatedAt)
+                    val updated = current.copy(photoPath = "", updatedAt = ts)
+                    editingItem = updated
                     list.copy(items = list.items.map { if (it.id == updated.id) updated else it })
                 }
             },
@@ -1758,8 +1906,10 @@ private fun ShoppingAppScreen(
             },
             onSave = { updated ->
                 editingItem = null
-                updateActiveList { list ->
-                    list.copy(items = list.items.map { if (it.id == updated.id) updated else it })
+                updateActiveList(actionText = "${updated.name} ürününü düzenledi") { list ->
+                    val ts = FamilySyncManager.nextTimestamp(list, current.updatedAt, updated.updatedAt)
+                    val stamped = updated.copy(updatedAt = ts)
+                    list.copy(items = list.items.map { if (it.id == stamped.id) stamped else it })
                 }
             }
         )

@@ -34,11 +34,13 @@ class FamilySyncService : Service() {
     private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private var watcherJobs = mutableMapOf<String, Job>()
     private var watcherConfigs = mutableMapOf<String, String>()
+    private var serviceStartedAt = System.currentTimeMillis()
 
     override fun onBind(intent: Intent?): IBinder? = null
 
     override fun onCreate() {
         super.onCreate()
+        serviceStartedAt = System.currentTimeMillis()
         createNotificationChannels()
     }
 
@@ -52,10 +54,10 @@ class FamilySyncService : Service() {
         }
 
         val storage = ShoppingStorage(applicationContext)
-        val settings = storage.loadSettings()
-        val connectedLists = storage.loadLists().filter { it.roomCode.isNotBlank() }
+        val (settings, connectedLists) = SyncEventBus.withStorageLock {
+            storage.loadSettings() to storage.loadLists().filter { it.roomCode.isNotBlank() }
+        }
 
-        // Always enter foreground immediately on startForegroundService to satisfy Android 12+ rules
         val summary = when {
             connectedLists.isEmpty() -> "Bağlı aile odası yok"
             connectedLists.size == 1 -> "${connectedLists.first().name} (${connectedLists.first().roomCode}) canlı dinleniyor"
@@ -96,6 +98,7 @@ class FamilySyncService : Service() {
     }
 
     private fun stopAllWatchers() {
+        watcherJobs.keys.toList().forEach { SyncEventBus.setStreamConnected(it, false) }
         watcherJobs.values.forEach { it.cancel() }
         watcherJobs.clear()
         watcherConfigs.clear()
@@ -104,14 +107,12 @@ class FamilySyncService : Service() {
     private fun reconcileWatchers(connectedLists: List<ShoppingListModel>, firebaseUrl: String) {
         val activeIds = connectedLists.map { it.id }.toSet()
 
-        // Cancel removed/disconnected rooms
         watcherJobs.keys.filter { it !in activeIds }.toList().forEach { oldId ->
             watcherJobs.remove(oldId)?.cancel()
             watcherConfigs.remove(oldId)
             SyncEventBus.clearRoomState(oldId)
         }
 
-        // Start or restart changed rooms
         connectedLists.forEach { list ->
             val configKey = "${list.roomCode}|${list.useCustomFirebase}|$firebaseUrl"
             if (watcherConfigs[list.id] == configKey && watcherJobs[list.id]?.isActive == true) {
@@ -129,10 +130,6 @@ class FamilySyncService : Service() {
         }
     }
 
-    /**
-     * Keeps a persistent real-time HTTP JSON stream open to ntfy.sh so family edits arrive in <1 second
-     * even when the phone screen is off or the app is completely closed.
-     */
     private suspend fun watchBuiltInCloudStreamLoop(listId: String, roomCode: String) {
         val topic = try {
             FamilySyncManager.deriveCloudTopic(roomCode)
@@ -147,15 +144,15 @@ class FamilySyncService : Service() {
         while (serviceScope.isActive) {
             var conn: HttpURLConnection? = null
             try {
-                val sinceParam = if (lastEventEpochSec > 0L) (lastEventEpochSec + 1L).toString() else "all"
+                // Use lastEventEpochSec (not +1) so same-second family edits are never skipped; eventId dedup prevents repeats
+                val sinceParam = if (lastEventEpochSec > 0L) lastEventEpochSec.toString() else "all"
                 val url = URL("${FamilySyncManager.NTFY_BASE}/$topic/json?since=$sinceParam")
                 conn = (url.openConnection() as HttpURLConnection).apply {
                     requestMethod = "GET"
                     connectTimeout = 15_000
-                    // ntfy sends keepalive ~every 45s; 75s detects silent Wi-Fi/4G drops cleanly
                     readTimeout = 75_000
                     setRequestProperty("Accept", "application/x-ndjson")
-                    setRequestProperty("User-Agent", "AlisverisListemAndroid/3.1")
+                    setRequestProperty("User-Agent", "AlisverisListemAndroid/3.6")
                 }
 
                 val code = conn.responseCode
@@ -164,7 +161,11 @@ class FamilySyncService : Service() {
                 }
 
                 backoffMs = 3_000L
+                SyncEventBus.setStreamConnected(listId, true)
                 SyncEventBus.updateRoomState(listId, SyncState.CONNECTED, null)
+
+                // If offline local edits accumulated while disconnected, flush them automatically
+                flushOfflineChangesIfNeeded(listId)
 
                 BufferedReader(InputStreamReader(conn.inputStream, Charsets.UTF_8)).use { reader ->
                     while (serviceScope.isActive) {
@@ -182,6 +183,7 @@ class FamilySyncService : Service() {
 
                         when (eventType) {
                             "open", "keepalive" -> {
+                                SyncEventBus.setStreamConnected(listId, true)
                                 SyncEventBus.updateRoomState(listId, SyncState.CONNECTED, null)
                             }
                             "message" -> {
@@ -196,8 +198,10 @@ class FamilySyncService : Service() {
                 }
             } catch (e: Exception) {
                 if (!serviceScope.isActive) break
+                SyncEventBus.setStreamConnected(listId, false)
                 SyncEventBus.updateRoomState(listId, SyncState.ERROR, e.message ?: "Yeniden bağlanıyor...")
             } finally {
+                SyncEventBus.setStreamConnected(listId, false)
                 try {
                     conn?.disconnect()
                 } catch (_: Exception) {
@@ -210,28 +214,52 @@ class FamilySyncService : Service() {
         }
     }
 
-    /**
-     * Fallback background poller for users who configured their own Firebase RTDB URL.
-     */
+    private suspend fun flushOfflineChangesIfNeeded(listId: String) {
+        val storage = ShoppingStorage(applicationContext)
+        val (target, settings, devId) = SyncEventBus.withStorageLock {
+            Triple(
+                storage.loadLists().firstOrNull { it.id == listId },
+                storage.loadSettings(),
+                storage.getOrCreateDeviceId()
+            )
+        }
+        if (target != null && target.roomCode.isNotBlank() && target.updatedAt > target.lastSyncedAt) {
+            SyncEventBus.networkMutex.withLock {
+                FamilySyncManager.pushLatestLocal(
+                    storage = storage,
+                    targetListId = listId,
+                    firebaseUrl = settings.firebaseUrl,
+                    deviceId = devId,
+                    actorName = settings.memberName
+                )
+            }
+        }
+    }
+
     private suspend fun watchFirebaseRoomLoop(listId: String, roomCode: String, firebaseUrl: String) {
         while (serviceScope.isActive) {
             val res = FamilySyncManager.pullEnvelopesFromFirebase(firebaseUrl, roomCode)
             res.onSuccess { list ->
+                SyncEventBus.setStreamConnected(listId, true)
                 SyncEventBus.updateRoomState(listId, SyncState.CONNECTED, null)
                 list.forEach { env -> handleIncomingEnvelope(listId, env) }
             }.onFailure { err ->
+                SyncEventBus.setStreamConnected(listId, false)
                 SyncEventBus.updateRoomState(listId, SyncState.ERROR, err.message)
             }
             delay(8_000L)
         }
     }
 
-    private suspend fun handleIncomingEnvelope(listId: String, envelope: SyncEnvelope) {
+    private fun handleIncomingEnvelope(listId: String, envelope: SyncEnvelope) {
         val storage = ShoppingStorage(applicationContext)
-        val myDeviceId = storage.getOrCreateDeviceId()
+        val myDeviceId = SyncEventBus.withStorageLock { storage.getOrCreateDeviceId() }
 
-        // Skip events we already processed
-        if (envelope.eventId.isNotBlank() && storage.isEventSeen(envelope.eventId)) {
+        // NEVER re-apply our own device's echoed envelopes (prevents stale overwrites & flicker)
+        if (envelope.actorDeviceId.isNotBlank() && envelope.actorDeviceId == myDeviceId) {
+            if (envelope.eventId.isNotBlank()) {
+                SyncEventBus.withStorageLock { storage.markEventSeen(envelope.eventId) }
+            }
             return
         }
 
@@ -240,18 +268,22 @@ class FamilySyncService : Service() {
         var shouldNotify = false
         var notifyText = ""
 
-        SyncEventBus.storageMutex.withLock {
+        SyncEventBus.withStorageLock {
+            if (envelope.eventId.isNotBlank() && storage.isEventSeen(envelope.eventId)) {
+                return@withStorageLock
+            }
+
             val allLists = storage.loadLists()
-            val target = allLists.firstOrNull { it.id == listId } ?: return@withLock
+            val target = allLists.firstOrNull { it.id == listId } ?: return@withStorageLock
             listTitle = target.name
             listEmoji = target.emoji
 
-            val isFromOtherDevice = envelope.actorDeviceId.isBlank() || envelope.actorDeviceId != myDeviceId
             val report = FamilySyncManager.mergeLists(target, envelope.list)
             val changed = report.addedCount > 0 || report.updatedCount > 0 || report.removedCount > 0
 
             if (changed) {
-                val updatedAll = allLists.map { if (it.id == listId) report.mergedList else it }
+                val stamped = report.mergedList.copy(lastSyncedAt = System.currentTimeMillis())
+                val updatedAll = allLists.map { if (it.id == listId) stamped else it }
                 storage.saveLists(updatedAll)
                 SyncEventBus.listsChanged.tryEmit(listId)
             }
@@ -260,8 +292,9 @@ class FamilySyncService : Service() {
                 storage.markEventSeen(envelope.eventId)
             }
 
-            // Decide notification content for other family members
-            if (isFromOtherDevice) {
+            // Only notify for reasonably fresh events (avoid re-notifying hours-old cached catchup on reboot)
+            val isFreshEvent = envelope.sentAt >= serviceStartedAt - 120_000L
+            if (isFreshEvent) {
                 val actorPrefix = if (envelope.actorName.isNotBlank()) "${envelope.actorName}: " else ""
                 when {
                     envelope.isPing && envelope.actionText.isNotBlank() -> {
@@ -404,8 +437,9 @@ class FamilySyncService : Service() {
         fun refresh(context: Context) {
             val appCtx = context.applicationContext
             val storage = ShoppingStorage(appCtx)
-            val settings = storage.loadSettings()
-            val hasRooms = storage.loadLists().any { it.roomCode.isNotBlank() }
+            val (settings, hasRooms) = SyncEventBus.withStorageLock {
+                storage.loadSettings() to storage.loadLists().any { it.roomCode.isNotBlank() }
+            }
 
             if (settings.backgroundSyncEnabled && hasRooms) {
                 val intent = Intent(appCtx, FamilySyncService::class.java)

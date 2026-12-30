@@ -1,8 +1,8 @@
-# Alışveriş Listem v3.5 (Android — Kotlin & Jetpack Compose)
+# Alışveriş Listem v3.6 (Android — Kotlin & Jetpack Compose)
 
 Saf siyah AMOLED tasarımlı, ~3–5 MB hafifliğinde, 7/24 canlı aile sunuculu ve çoklu Instagram SS okuyabilen Tarif Kitaplıklı Android alışveriş listesi uygulaması.
 
-## v3.5 Yenilikleri
+## v3.6 Yenilikleri
 - **Agresif APK Boyut Optimizasyonu (~44 MB → ~3–5 MB):**
   - ML Kit OCR, 25 MB gömülü kütüphane yerine Google Play Services dinamik modülüne (`play-services-mlkit-text-recognition`) taşındı.
   - Ağır `material-icons-extended` kütüphanesi kaldırılıp yalnızca kullanılan ikonları içeren hafif `AppIcons.kt` eklendi.

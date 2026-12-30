@@ -31,6 +31,7 @@ data class MergeReport(
 object FamilySyncManager {
     private const val CODE_PREFIX = "ALISVERIS2:"
     private const val CLOUD_MSG_PREFIX = "AV3:"
+    const val NAME_TOMBSTONE_PREFIX = "~"
     const val NTFY_BASE = "https://ntfy.sh"
     private const val MAX_CLOUD_PAYLOAD_BYTES = 3900
 
@@ -45,6 +46,22 @@ object FamilySyncManager {
 
     fun normalizeRoomCode(raw: String): String {
         return raw.trim().uppercase(Locale.US).replace(Regex("[^A-Z0-9-]"), "")
+    }
+
+    fun nameKey(name: String): String = name.trim().lowercase(SmartCatalog.trLocale)
+
+    fun nameTombstoneKey(name: String): String = "$NAME_TOMBSTONE_PREFIX${nameKey(name)}"
+
+    /**
+     * Generates a strictly monotonic timestamp guaranteed to be newer than the list's latest
+     * state and all referenced timestamps — completely immune to clock skew between phones.
+     */
+    fun nextTimestamp(list: ShoppingListModel, vararg extraTimestamps: Long): Long {
+        var maxTs = maxOf(System.currentTimeMillis(), list.updatedAt)
+        list.items.forEach { if (it.updatedAt > maxTs) maxTs = it.updatedAt }
+        list.deletedIds.values.forEach { if (it > maxTs) maxTs = it }
+        extraTimestamps.forEach { if (it > maxTs) maxTs = it }
+        return maxTs + 1L
     }
 
     fun buildRoomInviteMessage(list: ShoppingListModel): String {
@@ -151,7 +168,7 @@ object FamilySyncManager {
         return gunzipBytes(bytes).toString(Charsets.UTF_8)
     }
 
-    fun serializeEnvelope(envelope: SyncEnvelope, compact: Boolean = true, maxTombstones: Int = 80): JSONObject {
+    fun serializeEnvelope(envelope: SyncEnvelope, compact: Boolean = true, maxTombstones: Int = 120): JSONObject {
         val list = envelope.list
         val delObj = JSONObject()
         list.deletedIds.entries
@@ -160,7 +177,7 @@ object FamilySyncManager {
             .forEach { (k, v) -> delObj.put(k, v) }
 
         return JSONObject().apply {
-            put("v", 4)
+            put("v", 5)
             put("id", list.id)
             put("name", list.name)
             put("emoji", list.emoji)
@@ -207,6 +224,12 @@ object FamilySyncManager {
         )
     }
 
+    /**
+     * Commutative, idempotent CRDT-style LWW merge with dual tombstones (item ID + normalized name).
+     * - Deletions ALWAYS beat older item timestamps even across different UUIDs for the same product.
+     * - Re-adding a deleted product later with a newer timestamp (> tombstone) cleanly restores it.
+     * - Concurrent additions from different devices are preserved without overwriting each other.
+     */
     fun mergeLists(local: ShoppingListModel, incoming: ShoppingListModel): MergeReport {
         val combinedDeleted = HashMap<String, Long>(local.deletedIds)
         incoming.deletedIds.forEach { (id, ts) ->
@@ -214,18 +237,25 @@ object FamilySyncManager {
             if (ts > cur) combinedDeleted[id] = ts
         }
 
+        fun effectiveDeletionTs(item: ShoppingItem): Long {
+            val byId = combinedDeleted[item.id] ?: 0L
+            val byName = combinedDeleted[nameTombstoneKey(item.name)] ?: 0L
+            return maxOf(byId, byName)
+        }
+
         val localById = local.items.associateBy { it.id }
         val resultMap = LinkedHashMap<String, ShoppingItem>()
-        val nameToId = HashMap<String, String>()
+        val pendingNameToId = HashMap<String, String>()
+        val doneNameToId = HashMap<String, String>()
 
         var removed = 0
         local.items.forEach { item ->
-            val delTs = combinedDeleted[item.id] ?: 0L
-            if (delTs >= item.updatedAt) {
+            if (effectiveDeletionTs(item) >= item.updatedAt) {
                 removed++
             } else {
                 resultMap[item.id] = item
-                nameToId[item.name.trim().lowercase(SmartCatalog.trLocale)] = item.id
+                val k = nameKey(item.name)
+                if (item.done) doneNameToId[k] = item.id else pendingNameToId[k] = item.id
             }
         }
 
@@ -235,19 +265,19 @@ object FamilySyncManager {
         val newlyDone = mutableListOf<String>()
 
         incoming.items.forEach { inc ->
-            val delTs = combinedDeleted[inc.id] ?: 0L
-            if (delTs >= inc.updatedAt) return@forEach
+            if (effectiveDeletionTs(inc) >= inc.updatedAt) return@forEach
 
-            val keyName = inc.name.trim().lowercase(SmartCatalog.trLocale)
+            val k = nameKey(inc.name)
             val existingId = when {
                 resultMap.containsKey(inc.id) -> inc.id
-                nameToId.containsKey(keyName) -> nameToId[keyName]
+                !inc.done && pendingNameToId.containsKey(k) -> pendingNameToId[k]
+                inc.done && doneNameToId.containsKey(k) -> doneNameToId[k]
                 else -> null
             }
 
             if (existingId == null) {
                 resultMap[inc.id] = inc
-                nameToId[keyName] = inc.id
+                if (inc.done) doneNameToId[k] = inc.id else pendingNameToId[k] = inc.id
                 added++
                 if (!inc.done) addedNames.add(inc.name)
             } else {
@@ -266,8 +296,7 @@ object FamilySyncManager {
         val merged = local.copy(
             items = resultMap.values.toList(),
             deletedIds = combinedDeleted,
-            updatedAt = maxOf(local.updatedAt, incoming.updatedAt),
-            lastSyncedAt = System.currentTimeMillis()
+            updatedAt = maxOf(local.updatedAt, incoming.updatedAt)
         )
         return MergeReport(merged, added, updated, removed, addedNames, newlyDone)
     }
@@ -305,9 +334,9 @@ object FamilySyncManager {
             return CLOUD_MSG_PREFIX + Base64.encodeToString(combined, Base64.URL_SAFE or Base64.NO_WRAP)
         }
 
-        var payload = buildPayload(80)
-        if (payload.length > MAX_CLOUD_PAYLOAD_BYTES) payload = buildPayload(20)
-        if (payload.length > MAX_CLOUD_PAYLOAD_BYTES) payload = buildPayload(0)
+        var payload = buildPayload(120)
+        if (payload.length > MAX_CLOUD_PAYLOAD_BYTES) payload = buildPayload(60)
+        if (payload.length > MAX_CLOUD_PAYLOAD_BYTES) payload = buildPayload(25)
         if (payload.length > MAX_CLOUD_PAYLOAD_BYTES) {
             error("Liste çok büyük; eski alınan ürünleri temizleyip tekrar deneyin.")
         }
@@ -346,7 +375,7 @@ object FamilySyncManager {
                     doOutput = true
                     setRequestProperty("Content-Type", "text/plain; charset=UTF-8")
                     setRequestProperty("Cache", "yes")
-                    setRequestProperty("User-Agent", "AlisverisListemAndroid/3.1")
+                    setRequestProperty("User-Agent", "AlisverisListemAndroid/3.6")
                 }
                 conn.outputStream.use { it.write(payload.toByteArray(Charsets.UTF_8)) }
                 val code = conn.responseCode
@@ -364,7 +393,7 @@ object FamilySyncManager {
                     requestMethod = "GET"
                     connectTimeout = 10_000
                     readTimeout = 10_000
-                    setRequestProperty("User-Agent", "AlisverisListemAndroid/3.1")
+                    setRequestProperty("User-Agent", "AlisverisListemAndroid/3.6")
                 }
                 val code = conn.responseCode
                 if (code !in 200..299) {
@@ -388,7 +417,7 @@ object FamilySyncManager {
                         }
                     }
                 }
-                results
+                results.sortedBy { it.sentAt }
             }
         }
 
@@ -449,11 +478,75 @@ object FamilySyncManager {
         }
 
     // ==========================================================
-    // Unified Atomic Sync + Action Push + Ping
+    // Race-Free Sync Entrypoints (NEVER hold storageLock across HTTP I/O!)
     // ==========================================================
 
-    suspend fun syncRoom(
-        localList: ShoppingListModel,
+    /**
+     * Fast push of the latest local list state (used when the live stream is already connected).
+     * Marks eventId as seen BEFORE sending so self-echoes never re-trigger merges.
+     */
+    suspend fun pushLatestLocal(
+        storage: ShoppingStorage,
+        targetListId: String,
+        firebaseUrl: String,
+        deviceId: String,
+        actorName: String,
+        actionText: String = "",
+        isPing: Boolean = false
+    ): Result<MergeReport> {
+        val snapshot = SyncEventBus.withStorageLock {
+            storage.loadLists().firstOrNull { it.id == targetListId }
+        } ?: return Result.failure(IllegalStateException("Liste bulunamadı."))
+
+        val code = normalizeRoomCode(snapshot.roomCode)
+        if (code.length < 4) return Result.failure(IllegalArgumentException("Geçerli bir oda kodu girin."))
+
+        val eventId = UUID.randomUUID().toString().replace("-", "").take(12)
+        SyncEventBus.withStorageLock {
+            storage.markEventSeen(eventId)
+        }
+
+        val outgoing = SyncEnvelope(
+            list = snapshot.copy(roomCode = code),
+            eventId = eventId,
+            actorDeviceId = deviceId,
+            actorName = actorName.trim(),
+            actionText = actionText.trim(),
+            isPing = isPing,
+            sentAt = System.currentTimeMillis()
+        )
+
+        val useFb = snapshot.useCustomFirebase && firebaseUrl.trim().startsWith("https://")
+        val pushRes = if (useFb) {
+            pushEnvelopeToFirebase(firebaseUrl, code, outgoing)
+        } else {
+            pushEnvelopeToBuiltInCloud(code, outgoing)
+        }
+        if (pushRes.isFailure) {
+            return Result.failure(pushRes.exceptionOrNull() ?: Exception("Sunucuya yazılamadı"))
+        }
+
+        // Update lastSyncedAt on the LATEST local list without clobbering edits made during POST
+        val syncedList = SyncEventBus.withStorageLock {
+            val all = storage.loadLists()
+            val cur = all.firstOrNull { it.id == targetListId } ?: snapshot
+            val updatedCur = cur.copy(lastSyncedAt = maxOf(cur.lastSyncedAt, snapshot.updatedAt, System.currentTimeMillis()))
+            storage.saveLists(all.map { if (it.id == targetListId) updatedCur else it })
+            updatedCur
+        }
+        SyncEventBus.listsChanged.tryEmit(targetListId)
+
+        return Result.success(MergeReport(syncedList, 0, 0, 0))
+    }
+
+    /**
+     * Full pull -> re-merge against LATEST local storage -> conditional push.
+     * Because storageLock is released during HTTP GET and re-acquired for the merge,
+     * local edits made while the network request is in flight are NEVER lost or reverted.
+     */
+    suspend fun syncRoomFull(
+        storage: ShoppingStorage,
+        targetListId: String,
         firebaseUrl: String,
         deviceId: String,
         actorName: String,
@@ -461,39 +554,71 @@ object FamilySyncManager {
         actionText: String = "",
         isPing: Boolean = false
     ): Result<MergeReport> {
-        val code = normalizeRoomCode(localList.roomCode)
+        val initial = SyncEventBus.withStorageLock {
+            storage.loadLists().firstOrNull { it.id == targetListId }
+        } ?: return Result.failure(IllegalStateException("Liste bulunamadı."))
+
+        val code = normalizeRoomCode(initial.roomCode)
         if (code.length < 4) return Result.failure(IllegalArgumentException("Geçerli bir oda kodu girin."))
 
-        val useFb = localList.useCustomFirebase && firebaseUrl.trim().startsWith("https://")
-        val pulledResult = if (useFb) pullEnvelopesFromFirebase(firebaseUrl, code) else pullEnvelopesFromBuiltInCloud(code)
+        val useFb = initial.useCustomFirebase && firebaseUrl.trim().startsWith("https://")
+        val pulledResult = if (useFb) {
+            pullEnvelopesFromFirebase(firebaseUrl, code)
+        } else {
+            pullEnvelopesFromBuiltInCloud(code)
+        }
 
         return pulledResult.fold(
             onFailure = { Result.failure(it) },
             onSuccess = { remoteEnvelopes ->
-                var acc = localList.copy(roomCode = code)
                 var totalAdded = 0
                 var totalUpdated = 0
                 var totalRemoved = 0
                 val allAddedNames = mutableListOf<String>()
                 val allDoneNames = mutableListOf<String>()
 
-                remoteEnvelopes.forEach { env ->
-                    val rep = mergeLists(acc, env.list)
-                    acc = rep.mergedList
-                    totalAdded += rep.addedCount
-                    totalUpdated += rep.updatedCount
-                    totalRemoved += rep.removedCount
-                    allAddedNames.addAll(rep.addedItemNames)
-                    allDoneNames.addAll(rep.newlyDoneNames)
+                // Re-read LATEST local state from storage after HTTP GET finished!
+                val (mergedList, shouldPush) = SyncEventBus.withStorageLock {
+                    val all = storage.loadLists()
+                    val latestLocal = all.firstOrNull { it.id == targetListId } ?: initial
+                    var acc = latestLocal.copy(roomCode = code)
+
+                    remoteEnvelopes.forEach { env ->
+                        if (env.eventId.isNotBlank()) storage.markEventSeen(env.eventId)
+                        // Ignore our own echoes if local already has newer edits; folding idempotently is safe either way
+                        if (env.actorDeviceId == deviceId) return@forEach
+                        val rep = mergeLists(acc, env.list)
+                        acc = rep.mergedList
+                        totalAdded += rep.addedCount
+                        totalUpdated += rep.updatedCount
+                        totalRemoved += rep.removedCount
+                        allAddedNames.addAll(rep.addedItemNames)
+                        allDoneNames.addAll(rep.newlyDoneNames)
+                    }
+
+                    val changed = totalAdded > 0 || totalUpdated > 0 || totalRemoved > 0
+                    val latestRemoteTime = remoteEnvelopes.maxOfOrNull { it.list.updatedAt } ?: 0L
+                    val needPush = pushLocalChanges || isPing || remoteEnvelopes.isEmpty() || acc.updatedAt > latestRemoteTime
+
+                    val saved = acc.copy(lastSyncedAt = System.currentTimeMillis())
+                    if (changed || latestLocal.lastSyncedAt == 0L) {
+                        storage.saveLists(all.map { if (it.id == targetListId) saved else it })
+                    }
+                    saved to needPush
                 }
 
-                val latestRemoteTime = remoteEnvelopes.maxOfOrNull { it.list.updatedAt } ?: 0L
-                val shouldPush = pushLocalChanges || isPing || remoteEnvelopes.isEmpty() || acc.updatedAt > latestRemoteTime
+                if (totalAdded > 0 || totalUpdated > 0 || totalRemoved > 0) {
+                    SyncEventBus.listsChanged.tryEmit(targetListId)
+                }
 
                 if (shouldPush) {
+                    val eventId = UUID.randomUUID().toString().replace("-", "").take(12)
+                    SyncEventBus.withStorageLock {
+                        storage.markEventSeen(eventId)
+                    }
                     val outgoing = SyncEnvelope(
-                        list = acc,
-                        eventId = UUID.randomUUID().toString().replace("-", "").take(12),
+                        list = mergedList,
+                        eventId = eventId,
                         actorDeviceId = deviceId,
                         actorName = actorName.trim(),
                         actionText = actionText.trim(),
@@ -508,11 +633,18 @@ object FamilySyncManager {
                     if (pushRes.isFailure) {
                         return Result.failure(pushRes.exceptionOrNull() ?: Exception("Sunucuya yazılamadı"))
                     }
+                    SyncEventBus.withStorageLock {
+                        val all = storage.loadLists()
+                        val cur = all.firstOrNull { it.id == targetListId } ?: mergedList
+                        val stamped = cur.copy(lastSyncedAt = maxOf(cur.lastSyncedAt, mergedList.updatedAt, System.currentTimeMillis()))
+                        storage.saveLists(all.map { if (it.id == targetListId) stamped else it })
+                    }
+                    SyncEventBus.listsChanged.tryEmit(targetListId)
                 }
 
                 Result.success(
                     MergeReport(
-                        mergedList = acc.copy(lastSyncedAt = System.currentTimeMillis()),
+                        mergedList = mergedList,
                         addedCount = totalAdded,
                         updatedCount = totalUpdated,
                         removedCount = totalRemoved,

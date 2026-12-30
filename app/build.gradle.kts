@@ -12,8 +12,8 @@ android {
         applicationId = "com.alisveris.listem"
         minSdk = 26
         targetSdk = 35
-        versionCode = 9
-        versionName = "3.5.0"
+        versionCode = 10
+        versionName = "3.6.0"
 
         // Only Turkish & English resources (strips 70+ unused library locales)
         resourceConfigurations += listOf("tr", "en")

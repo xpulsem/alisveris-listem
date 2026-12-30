@@ -239,7 +239,7 @@ class ShoppingStorage(private val context: Context) {
         val current = raw.split(",").filter { it.isNotBlank() }.toMutableList()
         if (eventId !in current) {
             current.add(0, eventId)
-            val trimmed = current.take(120)
+            val trimmed = current.take(250)
             prefs.edit().putString(KEY_SEEN_EVENTS, trimmed.joinToString(",")).apply()
         }
     }
@@ -398,12 +398,13 @@ class ShoppingStorage(private val context: Context) {
     }
 
     private fun defaultStarterItems(): List<ShoppingItem> {
-        val now = System.currentTimeMillis()
+        // Fixed old timestamps ensure starter items never override real edits/deletions when joining a family room
+        val baseTs = 1_700_000_000_000L
         return listOf(
-            ShoppingItem("d1", "Süt", 2, "L", "sut", "Tam yağlı", false, false, "", "", now - 3000, now - 3000),
-            ShoppingItem("d2", "Domates", 1, "kg", "manav", "Salkım", false, false, "", "", now - 2000, now - 2000),
-            ShoppingItem("d3", "Ekmek", 2, "adet", "firin", "", true, false, "", "", now - 1000, now - 1000),
-            ShoppingItem("d4", "Yumurta", 1, "koli", "sut", "", false, true, "", "", now - 4000, now - 4000)
+            ShoppingItem("d1", "Süt", 2, "L", "sut", "Tam yağlı", false, false, "", "", baseTs + 1, baseTs + 1),
+            ShoppingItem("d2", "Domates", 1, "kg", "manav", "Salkım", false, false, "", "", baseTs + 2, baseTs + 2),
+            ShoppingItem("d3", "Ekmek", 2, "adet", "firin", "", true, false, "", "", baseTs + 3, baseTs + 3),
+            ShoppingItem("d4", "Yumurta", 1, "koli", "sut", "", false, true, "", "", baseTs + 4, baseTs + 4)
         )
     }
 

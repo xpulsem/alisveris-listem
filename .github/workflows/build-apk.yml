@@ -52,6 +52,6 @@ jobs:
             gh release upload latest AlisverisListem.apk --clobber
           else
             gh release create latest AlisverisListem.apk \
-              --title "Alışveriş Listem APK (Son Sürüm)" \
+              --title "Alışveriş Listem APK (v2.0)" \
               --notes "GitHub Actions ile otomatik derlendi. Aşağıdaki AlisverisListem.apk dosyasına dokunup telefonuna kurabilirsin."
           fi

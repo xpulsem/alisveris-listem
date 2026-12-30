@@ -1,2 +1,2 @@
-# Alışveriş Listem ProGuard/R8 kuralları
-# org.json doğrudan Android SDK sınıflarını kullandığı için ek kural gerekmez.
+# Alışveriş Listem v2 ProGuard/R8 kuralları
+-keepattributes *Annotation*

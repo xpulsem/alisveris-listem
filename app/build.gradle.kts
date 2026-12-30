@@ -10,10 +10,18 @@ android {
 
     defaultConfig {
         applicationId = "com.alisveris.listem"
-        minSdk = 24
+        minSdk = 26
         targetSdk = 35
-        versionCode = 7
-        versionName = "3.3.0"
+        versionCode = 9
+        versionName = "3.5.0"
+
+        // Only Turkish & English resources (strips 70+ unused library locales)
+        resourceConfigurations += listOf("tr", "en")
+
+        // All 4 family phones (Honor 600, S21 FE, Xiaomi 13T, Nothing Phone 1) are 64-bit ARM
+        ndk {
+            abiFilters += listOf("arm64-v8a")
+        }
 
         vectorDrawables {
             useSupportLibrary = true
@@ -47,7 +55,14 @@ android {
 
     packaging {
         resources {
-            excludes += "/META-INF/{AL2.0,LGPL2.1}"
+            excludes += setOf(
+                "/META-INF/{AL2.0,LGPL2.1}",
+                "/META-INF/*.kotlin_module",
+                "/META-INF/versions/**",
+                "DebugProbesKt.bin",
+                "kotlin-tooling-metadata.json",
+                "kotlin/**"
+            )
         }
     }
 }
@@ -60,12 +75,9 @@ dependencies {
     implementation(platform("androidx.compose:compose-bom:2024.10.01"))
     implementation("androidx.compose.ui:ui")
     implementation("androidx.compose.ui:ui-graphics")
-    implementation("androidx.compose.ui:ui-tooling-preview")
     implementation("androidx.compose.material3:material3")
-    implementation("androidx.compose.material:material-icons-extended")
+    implementation("androidx.compose.material:material-icons-core")
 
-    // On-device offline OCR for Instagram recipe screenshots (supports Turkish Latin script)
-    implementation("com.google.mlkit:text-recognition:16.0.1")
-
-    debugImplementation("androidx.compose.ui:ui-tooling")
+    // Unbundled Google Play Services ML Kit OCR (~0.3 MB in APK instead of ~25 MB bundled native libs)
+    implementation("com.google.android.gms:play-services-mlkit-text-recognition:19.0.1")
 }

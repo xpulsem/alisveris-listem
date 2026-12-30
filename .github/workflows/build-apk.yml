@@ -34,7 +34,9 @@ jobs:
         run: gradle assembleRelease --no-daemon
 
       - name: APK dosyasını hazırla
-        run: cp app/build/outputs/apk/release/app-release.apk AlisverisListem.apk
+        run: |
+          cp app/build/outputs/apk/release/app-release.apk AlisverisListem.apk
+          ls -lh AlisverisListem.apk
 
       - name: Actions Artifact olarak yükle
         uses: actions/upload-artifact@v4
@@ -52,6 +54,6 @@ jobs:
             gh release upload latest AlisverisListem.apk --clobber
           else
             gh release create latest AlisverisListem.apk \
-              --title "Alışveriş Listem APK (v3.3)" \
+              --title "Alışveriş Listem APK (v3.5)" \
               --notes "GitHub Actions ile otomatik derlendi. Aşağıdaki AlisverisListem.apk dosyasına dokunup telefonuna kurabilirsin."
           fi

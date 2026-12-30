@@ -32,7 +32,8 @@ object ListImageRenderer {
     fun renderFullListBitmap(
         list: ShoppingListModel,
         sortMode: SortMode = SortMode.URGENT,
-        includeDone: Boolean = true
+        includeDone: Boolean = true,
+        palette: AppPalette = ThemePalettes.all.first()
     ): Bitmap {
         val width = 1080
         val pad = 44f
@@ -42,15 +43,15 @@ object ListImageRenderer {
         val bgColor = Color.parseColor("#000000")
         val cardColor = Color.parseColor("#0C100F")
         val cardDoneColor = Color.parseColor("#070909")
-        val borderColor = Color.parseColor("#222C2A")
-        val urgentBorderColor = Color.parseColor("#B45309")
-        val textPrimary = Color.parseColor("#F1F5F4")
-        val textMuted = Color.parseColor("#8F9E9A")
-        val pillBg = Color.parseColor("#112926")
-        val pillText = Color.parseColor("#5EEAD4")
-        val primaryTeal = Color.parseColor("#2DD4BF")
-        val urgentBg = Color.parseColor("#332104")
-        val urgentText = Color.parseColor("#FBBF24")
+        val borderColor = Color.parseColor(palette.outlineHex)
+        val urgentBorderColor = Color.parseColor(palette.secondaryHex)
+        val textPrimary = Color.parseColor("#F2F5F4")
+        val textMuted = Color.parseColor("#94A0A5")
+        val pillBg = Color.parseColor(palette.primaryContainerHex)
+        val pillText = Color.parseColor(palette.onPrimaryContainerHex)
+        val primaryTeal = Color.parseColor(palette.primaryHex)
+        val urgentBg = Color.parseColor(palette.secondaryContainerHex)
+        val urgentText = Color.parseColor(palette.secondaryHex)
 
         val rawPending = list.items.filter { !it.done }
         val pendingItems = when (sortMode) {
@@ -67,7 +68,7 @@ object ListImageRenderer {
             typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
         }
         val subtitlePaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = Color.parseColor("#CCFBF1")
+            color = Color.parseColor(palette.onPrimaryContainerHex)
             textSize = 27f
             typeface = Typeface.create(Typeface.DEFAULT, Typeface.NORMAL)
         }
@@ -170,14 +171,14 @@ object ListImageRenderer {
         val headerPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             shader = LinearGradient(
                 0f, 0f, width.toFloat(), headerHeight,
-                Color.parseColor("#0D3D38"),
-                Color.parseColor("#061E1C"),
+                Color.parseColor(palette.headerStartHex),
+                Color.parseColor(palette.headerEndHex),
                 Shader.TileMode.CLAMP
             )
         }
         canvas.drawRect(0f, 0f, width.toFloat(), headerHeight, headerPaint)
         val headerBottomLine = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = Color.parseColor("#1D5C55")
+            color = Color.parseColor(palette.headerBorderHex)
             strokeWidth = 2f
         }
         canvas.drawLine(0f, headerHeight, width.toFloat(), headerHeight, headerBottomLine)
@@ -229,7 +230,7 @@ object ListImageRenderer {
             strokeWidth = 4.5f
             strokeCap = Paint.Cap.ROUND
             strokeJoin = Paint.Join.ROUND
-            color = Color.parseColor("#04221F")
+            color = Color.parseColor(palette.onPrimaryHex)
         }
         val pillPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
 
@@ -328,10 +329,11 @@ object ListImageRenderer {
         context: Context,
         list: ShoppingListModel,
         sortMode: SortMode = SortMode.URGENT,
-        includeDone: Boolean = true
+        includeDone: Boolean = true,
+        palette: AppPalette = ThemePalettes.all.first()
     ): Result<Unit> {
         return runCatching {
-            val bitmap = renderFullListBitmap(list, sortMode, includeDone)
+            val bitmap = renderFullListBitmap(list, sortMode, includeDone, palette)
             val cacheSubDir = File(context.cacheDir, "shared_images").apply { mkdirs() }
             val safeName = list.name.replace(Regex("[^a-zA-Z0-9çğıöşüÇĞİÖŞÜ_-]"), "_").take(24).ifBlank { "liste" }
             val file = File(cacheSubDir, "alisveris_${safeName}.png")
@@ -355,10 +357,11 @@ object ListImageRenderer {
         context: Context,
         list: ShoppingListModel,
         sortMode: SortMode = SortMode.URGENT,
-        includeDone: Boolean = true
+        includeDone: Boolean = true,
+        palette: AppPalette = ThemePalettes.all.first()
     ): Result<String> {
         return runCatching {
-            val bitmap = renderFullListBitmap(list, sortMode, includeDone)
+            val bitmap = renderFullListBitmap(list, sortMode, includeDone, palette)
             val fileName = "Alisveris_${System.currentTimeMillis()}.png"
             val values = ContentValues().apply {
                 put(MediaStore.Images.Media.DISPLAY_NAME, fileName)

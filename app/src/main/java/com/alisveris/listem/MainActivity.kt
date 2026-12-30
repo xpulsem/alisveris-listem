@@ -57,23 +57,12 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.CheckCircle
-import androidx.compose.material.icons.rounded.CloudDone
-import androidx.compose.material.icons.rounded.CloudOff
-import androidx.compose.material.icons.rounded.CloudSync
 import androidx.compose.material.icons.rounded.Delete
-import androidx.compose.material.icons.rounded.Group
-import androidx.compose.material.icons.rounded.Inventory2
 import androidx.compose.material.icons.rounded.KeyboardArrowDown
 import androidx.compose.material.icons.rounded.KeyboardArrowUp
-import androidx.compose.material.icons.rounded.Mic
 import androidx.compose.material.icons.rounded.MoreVert
-import androidx.compose.material.icons.rounded.PhotoCamera
-import androidx.compose.material.icons.rounded.RestaurantMenu
-import androidx.compose.material.icons.rounded.Restore
 import androidx.compose.material.icons.rounded.ShoppingCart
 import androidx.compose.material.icons.rounded.Star
-import androidx.compose.material.icons.rounded.SwapVert
-import androidx.compose.material.icons.rounded.Undo
 import androidx.compose.material3.Button
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -100,7 +89,6 @@ import androidx.compose.material3.SwipeToDismissBox
 import androidx.compose.material3.SwipeToDismissBoxValue
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.rememberSwipeToDismissBoxState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -136,32 +124,12 @@ import androidx.core.content.ContextCompat
 import kotlinx.coroutines.sync.withLock
 import java.util.UUID
 
-private val AmoledColors = darkColorScheme(
-    primary = Color(0xFF2DD4BF),
-    onPrimary = Color(0xFF04221F),
-    primaryContainer = Color(0xFF0E3530),
-    onPrimaryContainer = Color(0xFF99F6E4),
-    secondary = Color(0xFFFBBF24),
-    onSecondary = Color(0xFF291800),
-    secondaryContainer = Color(0xFF332104),
-    onSecondaryContainer = Color(0xFFFDE68A),
-    background = Color(0xFF000000),
-    onBackground = Color(0xFFF1F5F4),
-    surface = Color(0xFF0B0E0D),
-    onSurface = Color(0xFFF1F5F4),
-    surfaceVariant = Color(0xFF141918),
-    onSurfaceVariant = Color(0xFF94A39F),
-    outline = Color(0xFF232C2A),
-    error = Color(0xFFF87171),
-    errorContainer = Color(0xFF351313),
-    onErrorContainer = Color(0xFFFCA5A5)
-)
-
 class MainActivity : ComponentActivity() {
     private val incomingDeepLink = mutableStateOf<String?>(null)
     private val incomingListId = mutableStateOf<String?>(null)
     private val incomingSharedImages = mutableStateOf<List<Uri>>(emptyList())
     private val incomingSharedText = mutableStateOf<String?>(null)
+    private val resumeTick = mutableIntStateOf(0)
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -176,8 +144,9 @@ class MainActivity : ComponentActivity() {
 
         setContent {
             var settings by remember { mutableStateOf(storage.loadSettings()) }
+            val activePalette = remember(settings.paletteId) { ThemePalettes.find(settings.paletteId) }
 
-            MaterialTheme(colorScheme = AmoledColors) {
+            MaterialTheme(colorScheme = activePalette.toColorScheme()) {
                 ShoppingAppScreen(
                     storage = storage,
                     settings = settings,
@@ -189,6 +158,7 @@ class MainActivity : ComponentActivity() {
                     onConsumeSharedImages = { incomingSharedImages.value = emptyList() },
                     pendingSharedText = incomingSharedText.value,
                     onConsumeSharedText = { incomingSharedText.value = null },
+                    resumeTick = resumeTick.intValue,
                     onUpdateSettings = { updated ->
                         settings = updated
                         storage.saveSettings(updated)
@@ -196,6 +166,11 @@ class MainActivity : ComponentActivity() {
                 )
             }
         }
+    }
+
+    override fun onResume() {
+        super.onResume()
+        resumeTick.intValue++
     }
 
     override fun onNewIntent(intent: Intent) {
@@ -268,6 +243,7 @@ private fun ShoppingAppScreen(
     onConsumeSharedImages: () -> Unit,
     pendingSharedText: String?,
     onConsumeSharedText: () -> Unit,
+    resumeTick: Int,
     onUpdateSettings: (AppSettings) -> Unit
 ) {
     val context = LocalContext.current
@@ -298,13 +274,12 @@ private fun ShoppingAppScreen(
 
     var inputName by remember { mutableStateOf("") }
     var inputUnit by remember { mutableStateOf("") }
-    var selectedCatId by remember { mutableStateOf("diger") }
-    var catMenuOpen by remember { mutableStateOf(false) }
     var topMenuOpen by remember { mutableStateOf(false) }
 
     var showListSwitcher by remember { mutableStateOf(false) }
     var showPantrySheet by remember { mutableStateOf(false) }
     var showSortSheet by remember { mutableStateOf(false) }
+    var showPaletteSheet by remember { mutableStateOf(false) }
     var showFamilySheet by remember { mutableStateOf(false) }
     var editingItem by remember { mutableStateOf<ShoppingItem?>(null) }
     var photoGallery by remember { mutableStateOf<PhotoGalleryState?>(null) }
@@ -315,6 +290,7 @@ private fun ShoppingAppScreen(
     var editingCustomRecipeId by remember { mutableStateOf<String?>(null) }
     var unsavedDraftPhotos by remember { mutableStateOf(setOf<String>()) }
     val deviceProfile = remember { DeviceOptimizer.detect(context) }
+    val activePalette = remember(settings.paletteId) { ThemePalettes.find(settings.paletteId) }
 
     val busRoomStates by SyncEventBus.roomStates.collectAsState()
     val busLastErrors by SyncEventBus.lastErrors.collectAsState()
@@ -565,7 +541,7 @@ private fun ShoppingAppScreen(
         val entries = SmartCatalog.parseSmartInput(
             rawInput = inputName,
             manualUnit = inputUnit,
-            manualCatId = selectedCatId,
+            manualCatId = "diger",
             activeFilter = activeFilter,
             history = history
         )
@@ -622,8 +598,8 @@ private fun ShoppingAppScreen(
         }
     }
 
-    // Refresh permission / battery flags when opening Family sheet
-    LaunchedEffect(showFamilySheet) {
+    // Refresh permission & battery flags whenever Family sheet opens or user returns from system settings
+    LaunchedEffect(showFamilySheet, resumeTick) {
         if (showFamilySheet) {
             notifPermissionGranted = checkNotifGranted()
             batteryOptimized = checkBatteryOptimized()
@@ -922,9 +898,9 @@ private fun ShoppingAppScreen(
                                     Spacer(Modifier.width(6.dp))
                                     Icon(
                                         imageVector = when (syncState) {
-                                            SyncState.SYNCING -> Icons.Rounded.CloudSync
-                                            SyncState.ERROR -> Icons.Rounded.CloudOff
-                                            else -> Icons.Rounded.CloudDone
+                                            SyncState.SYNCING -> AppIcons.CloudSync
+                                            SyncState.ERROR -> AppIcons.CloudOff
+                                            else -> AppIcons.CloudDone
                                         },
                                         contentDescription = "Canlı oda",
                                         tint = when (syncState) {
@@ -954,13 +930,14 @@ private fun ShoppingAppScreen(
                                 context = context,
                                 list = activeList,
                                 sortMode = settings.sortMode,
-                                includeDone = true
+                                includeDone = true,
+                                palette = activePalette
                             )
                             res.onFailure { showMessage("Görüntü oluşturulamadı: ${it.message}") }
                         }
                     ) {
                         Icon(
-                            imageVector = Icons.Rounded.PhotoCamera,
+                            imageVector = AppIcons.PhotoCamera,
                             contentDescription = "Tüm listenin ekran görüntüsünü paylaş",
                             tint = MaterialTheme.colorScheme.primary
                         )
@@ -972,7 +949,7 @@ private fun ShoppingAppScreen(
                         onClick = { showFamilySheet = true }
                     ) {
                         Icon(
-                            imageVector = Icons.Rounded.Group,
+                            imageVector = AppIcons.Group,
                             contentDescription = "Aile paylaşımı",
                             tint = if (activeList.roomCode.isNotBlank()) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onBackground
                         )
@@ -992,15 +969,29 @@ private fun ShoppingAppScreen(
                         ) {
                             DropdownMenuItem(
                                 text = { Text("Sıralama") },
-                                leadingIcon = { Icon(Icons.Rounded.SwapVert, contentDescription = null) },
+                                leadingIcon = { Icon(AppIcons.SwapVert, contentDescription = null) },
                                 onClick = {
                                     topMenuOpen = false
                                     showSortSheet = true
                                 }
                             )
                             DropdownMenuItem(
+                                text = { Text("Renk paleti (${activePalette.label})") },
+                                leadingIcon = {
+                                    Icon(
+                                        AppIcons.Palette,
+                                        contentDescription = null,
+                                        tint = MaterialTheme.colorScheme.primary
+                                    )
+                                },
+                                onClick = {
+                                    topMenuOpen = false
+                                    showPaletteSheet = true
+                                }
+                            )
+                            DropdownMenuItem(
                                 text = { Text("Bu listeyi tarif/şablon yap") },
-                                leadingIcon = { Icon(Icons.Rounded.RestaurantMenu, contentDescription = null) },
+                                leadingIcon = { Icon(AppIcons.RestaurantMenu, contentDescription = null) },
                                 enabled = activeList.items.isNotEmpty(),
                                 onClick = {
                                     topMenuOpen = false
@@ -1023,7 +1014,7 @@ private fun ShoppingAppScreen(
                             HorizontalDivider()
                             DropdownMenuItem(
                                 text = { Text("Tüm işaretleri kaldır (Tekrar kullan)") },
-                                leadingIcon = { Icon(Icons.Rounded.Restore, contentDescription = null) },
+                                leadingIcon = { Icon(AppIcons.Restore, contentDescription = null) },
                                 enabled = doneCount > 0,
                                 onClick = {
                                     topMenuOpen = false
@@ -1078,16 +1069,7 @@ private fun ShoppingAppScreen(
                 onNameChange = { inputName = it },
                 unit = inputUnit,
                 onUnitChange = { inputUnit = it },
-                selectedCatId = if (activeFilter != "all") activeFilter else selectedCatId,
-                categories = categories,
                 suggestions = suggestions,
-                catMenuOpen = catMenuOpen,
-                onCatMenuChange = { catMenuOpen = it },
-                onCategoryPicked = {
-                    selectedCatId = it
-                    if (activeFilter != "all") activeFilter = it
-                    catMenuOpen = false
-                },
                 onPickSuggestion = { sug ->
                     addParsedItems(listOf(ParsedEntry(sug.name, 1, sug.defaultUnit, sug.categoryId, "")))
                     inputName = ""
@@ -1169,7 +1151,6 @@ private fun ShoppingAppScreen(
                             selected = activeFilter == cat.id,
                             onClick = {
                                 activeFilter = cat.id
-                                selectedCatId = cat.id
                             },
                             label = {
                                 Text(
@@ -1620,6 +1601,17 @@ private fun ShoppingAppScreen(
         )
     }
 
+    if (showPaletteSheet) {
+        PaletteSheet(
+            activePaletteId = settings.paletteId,
+            onDismiss = { showPaletteSheet = false },
+            onSelectPalette = { id ->
+                onUpdateSettings(settings.copy(paletteId = id))
+                showMessage("Renk paleti: ${ThemePalettes.find(id).label}")
+            }
+        )
+    }
+
     if (showFamilySheet) {
         FamilyShareSheet(
             activeList = activeList,
@@ -1642,7 +1634,11 @@ private fun ShoppingAppScreen(
             onRequestIgnoreBatteryOpt = { openBatteryOptimizationDialog() },
             onOpenOemAutoStart = {
                 val ok = DeviceOptimizer.openOemBackgroundSettings(context)
-                if (!ok) showMessage("Ayarlar sayfası açılamadı; telefon Ayarları → Uygulamalar'dan açabilirsin.")
+                if (ok) {
+                    onUpdateSettings(settings.copy(oemBackgroundSetupDone = true))
+                } else {
+                    showMessage("Ayarlar sayfası açılamadı; telefon Ayarları → Uygulamalar'dan açabilirsin.")
+                }
             },
             onSendMarketPing = {
                 runLiveSync(
@@ -1654,11 +1650,11 @@ private fun ShoppingAppScreen(
                 )
             },
             onShareScreenshot = { includeDone ->
-                val res = ListImageRenderer.shareFullListScreenshot(context, activeList, settings.sortMode, includeDone)
+                val res = ListImageRenderer.shareFullListScreenshot(context, activeList, settings.sortMode, includeDone, activePalette)
                 res.onFailure { showMessage("Görüntü paylaşılamadı: ${it.message}") }
             },
             onSaveScreenshot = {
-                val res = ListImageRenderer.saveFullListToGallery(context, activeList, settings.sortMode, true)
+                val res = ListImageRenderer.saveFullListToGallery(context, activeList, settings.sortMode, true, activePalette)
                 res.onSuccess { showMessage("Galeriye kaydedildi: Pictures/AlisverisListem") }
                     .onFailure { showMessage("Kaydedilemedi: ${it.message}") }
             },
@@ -1825,7 +1821,7 @@ private fun SwipeableShoppingItemCard(
                     SwipeToDismissBoxValue.StartToEnd -> {
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Icon(
-                                imageVector = if (item.done) Icons.Rounded.Undo else Icons.Rounded.Check,
+                                imageVector = if (item.done) AppIcons.Undo else Icons.Rounded.Check,
                                 contentDescription = null,
                                 tint = MaterialTheme.colorScheme.primary
                             )
@@ -2070,19 +2066,12 @@ private fun SmartQuickAddBar(
     onNameChange: (String) -> Unit,
     unit: String,
     onUnitChange: (String) -> Unit,
-    selectedCatId: String,
-    categories: List<ShoppingCategory>,
     suggestions: List<SuggestionItem>,
-    catMenuOpen: Boolean,
-    onCatMenuChange: (Boolean) -> Unit,
-    onCategoryPicked: (String) -> Unit,
     onPickSuggestion: (SuggestionItem) -> Unit,
     onVoiceClick: () -> Unit,
     onOpenPantry: () -> Unit,
     onSubmit: () -> Unit
 ) {
-    val selectedCat = SmartCatalog.find(selectedCatId)
-
     Surface(
         color = MaterialTheme.colorScheme.surface,
         tonalElevation = 0.dp,
@@ -2150,7 +2139,7 @@ private fun SmartQuickAddBar(
                     trailingIcon = {
                         IconButton(onClick = onVoiceClick) {
                             Icon(
-                                imageVector = Icons.Rounded.Mic,
+                                imageVector = AppIcons.Mic,
                                 contentDescription = "Sesle ekle",
                                 tint = MaterialTheme.colorScheme.primary
                             )
@@ -2182,68 +2171,32 @@ private fun SmartQuickAddBar(
                 }
             }
 
+            // Clean bottom utility row: Unit input + wide thumb-friendly Katalog button (no category button)
             Row(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                 modifier = Modifier.fillMaxWidth()
             ) {
-                Box(modifier = Modifier.weight(1f)) {
-                    Surface(
-                        shape = RoundedCornerShape(12.dp),
-                        color = MaterialTheme.colorScheme.surfaceVariant,
-                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(44.dp)
-                            .clip(RoundedCornerShape(12.dp))
-                            .clickable { onCatMenuChange(true) }
-                    ) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            modifier = Modifier.padding(horizontal = 10.dp)
-                        ) {
-                            Text(
-                                text = "${selectedCat.emoji} ${selectedCat.label}",
-                                fontSize = 12.sp,
-                                fontWeight = FontWeight.SemiBold,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                                modifier = Modifier.weight(1f)
-                            )
-                            Icon(Icons.Rounded.KeyboardArrowDown, contentDescription = null, modifier = Modifier.size(16.dp))
-                        }
-                    }
-                    DropdownMenu(expanded = catMenuOpen, onDismissRequest = { onCatMenuChange(false) }) {
-                        categories.forEach { cat ->
-                            DropdownMenuItem(
-                                text = { Text("${cat.emoji} ${cat.label}") },
-                                onClick = { onCategoryPicked(cat.id) }
-                            )
-                        }
-                    }
-                }
-
                 Surface(
                     shape = RoundedCornerShape(12.dp),
                     color = MaterialTheme.colorScheme.surfaceVariant,
                     border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
                     modifier = Modifier
+                        .weight(0.85f)
                         .height(44.dp)
-                        .width(80.dp)
                 ) {
                     Box(
                         contentAlignment = Alignment.CenterStart,
-                        modifier = Modifier.padding(horizontal = 10.dp)
+                        modifier = Modifier.padding(horizontal = 12.dp)
                     ) {
                         if (unit.isEmpty()) {
-                            Text("Birim", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            Text("Birim (kg, L)", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
                         BasicTextField(
                             value = unit,
                             onValueChange = { if (it.length <= 16) onUnitChange(it) },
                             singleLine = true,
-                            textStyle = TextStyle(fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurface),
+                            textStyle = TextStyle(fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurface),
                             cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
                             keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
                             keyboardActions = KeyboardActions(onDone = { onSubmit() }),
@@ -2252,13 +2205,12 @@ private fun SmartQuickAddBar(
                     }
                 }
 
-                // Prominent thumb-friendly Katalog & Tarifler button
                 Surface(
                     shape = RoundedCornerShape(12.dp),
                     color = MaterialTheme.colorScheme.primaryContainer,
                     border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.75f)),
                     modifier = Modifier
-                        .weight(1.15f)
+                        .weight(1.45f)
                         .height(44.dp)
                         .clip(RoundedCornerShape(12.dp))
                         .clickable(onClick = onOpenPantry)
@@ -2266,17 +2218,17 @@ private fun SmartQuickAddBar(
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.Center,
-                        modifier = Modifier.padding(horizontal = 10.dp)
+                        modifier = Modifier.padding(horizontal = 12.dp)
                     ) {
                         Icon(
-                            imageVector = Icons.Rounded.Inventory2,
+                            imageVector = AppIcons.Inventory2,
                             contentDescription = "Katalog ve Tarifler",
                             tint = MaterialTheme.colorScheme.onPrimaryContainer,
-                            modifier = Modifier.size(18.dp)
+                            modifier = Modifier.size(19.dp)
                         )
-                        Spacer(Modifier.width(6.dp))
+                        Spacer(Modifier.width(7.dp))
                         Text(
-                            text = "Katalog",
+                            text = "Katalog & Tarifler",
                             fontSize = 14.sp,
                             fontWeight = FontWeight.Bold,
                             color = MaterialTheme.colorScheme.onPrimaryContainer,

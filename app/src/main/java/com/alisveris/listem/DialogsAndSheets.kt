@@ -32,34 +32,15 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
-import androidx.compose.material.icons.rounded.AddPhotoAlternate
-import androidx.compose.material.icons.rounded.AutoAwesome
-import androidx.compose.material.icons.rounded.BatteryChargingFull
-import androidx.compose.material.icons.rounded.Campaign
 import androidx.compose.material.icons.rounded.Check
-import androidx.compose.material.icons.rounded.ChevronLeft
-import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.Close
-import androidx.compose.material.icons.rounded.CloudDone
-import androidx.compose.material.icons.rounded.CloudOff
-import androidx.compose.material.icons.rounded.CloudSync
-import androidx.compose.material.icons.rounded.ContentCopy
-import androidx.compose.material.icons.rounded.ContentPaste
 import androidx.compose.material.icons.rounded.Delete
-import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.KeyboardArrowDown
-import androidx.compose.material.icons.rounded.MenuBook
-import androidx.compose.material.icons.rounded.NotificationsActive
-import androidx.compose.material.icons.rounded.PhoneAndroid
-import androidx.compose.material.icons.rounded.PhotoCamera
 import androidx.compose.material.icons.rounded.Refresh
-import androidx.compose.material.icons.rounded.RestaurantMenu
 import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material.icons.rounded.ShoppingCart
 import androidx.compose.material.icons.rounded.Star
-import androidx.compose.material.icons.rounded.StarBorder
-import androidx.compose.material.icons.rounded.ZoomIn
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Checkbox
@@ -209,7 +190,7 @@ fun FullScreenPhotoDialog(
                             },
                             modifier = Modifier.size(36.dp)
                         ) {
-                            Icon(Icons.Rounded.ChevronLeft, contentDescription = "Önceki", tint = Color.White)
+                            Icon(AppIcons.ChevronLeft, contentDescription = "Önceki", tint = Color.White)
                         }
                         Text(
                             text = "${pagerState.currentPage + 1} / ${validPaths.size}",
@@ -224,7 +205,7 @@ fun FullScreenPhotoDialog(
                             },
                             modifier = Modifier.size(36.dp)
                         ) {
-                            Icon(Icons.Rounded.ChevronRight, contentDescription = "Sonraki", tint = Color.White)
+                            Icon(AppIcons.ChevronRight, contentDescription = "Sonraki", tint = Color.White)
                         }
                     }
                 }
@@ -330,7 +311,7 @@ fun RecipeImportDialog(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                Icon(Icons.Rounded.MenuBook, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
+                Icon(AppIcons.MenuBook, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
                 Text(
                     text = if (editingRecipeId != null) "Tarifi Düzenle" else "Tarif Kitaplığına Kaydet",
                     fontWeight = FontWeight.Bold,
@@ -389,7 +370,7 @@ fun RecipeImportDialog(
                                     )
                                 } else {
                                     Icon(
-                                        Icons.Rounded.PhotoCamera,
+                                        AppIcons.PhotoCamera,
                                         contentDescription = null,
                                         modifier = Modifier.align(Alignment.Center)
                                     )
@@ -452,7 +433,7 @@ fun RecipeImportDialog(
                                         verticalArrangement = Arrangement.Center
                                     ) {
                                         Icon(
-                                            Icons.Rounded.AddPhotoAlternate,
+                                            AppIcons.AddPhotoAlternate,
                                             contentDescription = "Ek SS ekle",
                                             tint = MaterialTheme.colorScheme.primary,
                                             modifier = Modifier.size(24.dp)
@@ -658,7 +639,7 @@ fun ListSwitcherSheet(
                                 )
                             }
                             IconButton(onClick = { onDuplicateList(list) }) {
-                                Icon(Icons.Rounded.ContentCopy, contentDescription = "Çoğalt", modifier = Modifier.size(18.dp))
+                                Icon(AppIcons.ContentCopy, contentDescription = "Çoğalt", modifier = Modifier.size(18.dp))
                             }
                             IconButton(onClick = { renamingList = list }) {
                                 Icon(Icons.Rounded.Edit, contentDescription = "Düzenle", modifier = Modifier.size(18.dp))
@@ -803,7 +784,7 @@ fun EditItemDialog(
                 Text("Ürünü Düzenle", fontWeight = FontWeight.Bold)
                 IconButton(onClick = { urgent = !urgent }) {
                     Icon(
-                        imageVector = if (urgent) Icons.Rounded.Star else Icons.Rounded.StarBorder,
+                        imageVector = if (urgent) Icons.Rounded.Star else AppIcons.StarBorder,
                         contentDescription = "Acil",
                         tint = if (urgent) MaterialTheme.colorScheme.secondary else MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -920,7 +901,7 @@ fun EditItemDialog(
                             onClick = onPickPhoto,
                             modifier = Modifier.fillMaxWidth()
                         ) {
-                            Icon(Icons.Rounded.AddPhotoAlternate, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Icon(AppIcons.AddPhotoAlternate, contentDescription = null, modifier = Modifier.size(18.dp))
                             Spacer(Modifier.width(6.dp))
                             Text("Ürün fotoğrafı ekle (isteğe bağlı)")
                         }
@@ -1135,7 +1116,7 @@ fun PantryAndRecipesSheet(
                                             },
                                             modifier = Modifier.weight(1.2f)
                                         ) {
-                                            Icon(Icons.Rounded.AddPhotoAlternate, contentDescription = null, modifier = Modifier.size(18.dp))
+                                            Icon(AppIcons.AddPhotoAlternate, contentDescription = null, modifier = Modifier.size(18.dp))
                                             Spacer(Modifier.width(6.dp))
                                             Text("SS Seç (Çoklu)")
                                         }
@@ -1143,7 +1124,7 @@ fun PantryAndRecipesSheet(
                                             onClick = { showPasteRecipe = !showPasteRecipe },
                                             modifier = Modifier.weight(0.9f)
                                         ) {
-                                            Icon(Icons.Rounded.RestaurantMenu, contentDescription = null, modifier = Modifier.size(16.dp))
+                                            Icon(AppIcons.RestaurantMenu, contentDescription = null, modifier = Modifier.size(16.dp))
                                             Spacer(Modifier.width(4.dp))
                                             Text("Metin")
                                         }
@@ -1287,7 +1268,7 @@ fun PantryAndRecipesSheet(
                                     ) {
                                         Row(verticalAlignment = Alignment.CenterVertically) {
                                             Icon(
-                                                Icons.Rounded.AutoAwesome,
+                                                AppIcons.AutoAwesome,
                                                 contentDescription = null,
                                                 tint = MaterialTheme.colorScheme.primary,
                                                 modifier = Modifier.size(16.dp)
@@ -1594,7 +1575,7 @@ private fun RecipeDetailView(
                                     verticalAlignment = Alignment.CenterVertically,
                                     modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
                                 ) {
-                                    Icon(Icons.Rounded.ZoomIn, contentDescription = null, tint = Color.White, modifier = Modifier.size(14.dp))
+                                    Icon(AppIcons.ZoomIn, contentDescription = null, tint = Color.White, modifier = Modifier.size(14.dp))
                                     Spacer(Modifier.width(4.dp))
                                     Text("Tam ekran gör", color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
                                 }
@@ -1646,7 +1627,7 @@ private fun RecipeDetailView(
                                             verticalAlignment = Alignment.CenterVertically,
                                             modifier = Modifier.padding(horizontal = 6.dp, vertical = 3.dp)
                                         ) {
-                                            Icon(Icons.Rounded.ZoomIn, contentDescription = null, tint = Color.White, modifier = Modifier.size(12.dp))
+                                            Icon(AppIcons.ZoomIn, contentDescription = null, tint = Color.White, modifier = Modifier.size(12.dp))
                                             Spacer(Modifier.width(3.dp))
                                             Text(
                                                 text = "${idx + 1}/${ssPaths.size}",
@@ -1848,6 +1829,92 @@ fun SortSheet(
     }
 }
 
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
+@Composable
+fun PaletteSheet(
+    activePaletteId: String,
+    onDismiss: () -> Unit,
+    onSelectPalette: (String) -> Unit
+) {
+    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        sheetState = sheetState,
+        containerColor = MaterialTheme.colorScheme.surface
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 16.dp)
+                .padding(bottom = 28.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Icon(AppIcons.Palette, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
+                Text("AMOLED Renk Paleti", fontSize = 19.sp, fontWeight = FontWeight.Bold)
+            }
+            Text(
+                "Saf siyah AMOLED arka plan korunur; vurgu rengi uygulama ve ekran görüntüsü çıktısına anında uygulanır.",
+                fontSize = 12.sp,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                ThemePalettes.all.forEach { pal ->
+                    val selected = pal.id == activePaletteId
+                    Surface(
+                        shape = RoundedCornerShape(14.dp),
+                        color = if (selected) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceVariant,
+                        border = BorderStroke(
+                            width = if (selected) 2.dp else 1.dp,
+                            color = if (selected) pal.previewColor else MaterialTheme.colorScheme.outline
+                        ),
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(14.dp))
+                            .clickable {
+                                onSelectPalette(pal.id)
+                                onDismiss()
+                            }
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp)
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .size(24.dp)
+                                    .clip(CircleShape)
+                                    .background(pal.previewColor),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                if (selected) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.Check,
+                                        contentDescription = "Seçili",
+                                        tint = Color(android.graphics.Color.parseColor(pal.onPrimaryHex)),
+                                        modifier = Modifier.size(15.dp)
+                                    )
+                                }
+                            }
+                            Text(
+                                text = pal.label,
+                                fontSize = 13.sp,
+                                fontWeight = if (selected) FontWeight.Bold else FontWeight.SemiBold
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun FamilyShareSheet(
@@ -1933,9 +2000,9 @@ fun FamilyShareSheet(
                         Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.weight(1f)) {
                             Icon(
                                 imageVector = when (syncState) {
-                                    SyncState.CONNECTED -> Icons.Rounded.CloudDone
-                                    SyncState.ERROR -> Icons.Rounded.CloudOff
-                                    else -> Icons.Rounded.CloudSync
+                                    SyncState.CONNECTED -> AppIcons.CloudDone
+                                    SyncState.ERROR -> AppIcons.CloudOff
+                                    else -> AppIcons.CloudSync
                                 },
                                 contentDescription = null,
                                 tint = if (syncState == SyncState.ERROR) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary
@@ -1978,7 +2045,7 @@ fun FamilyShareSheet(
                         )
                         if (isConnected) {
                             IconButton(onClick = { onCopyRoomCode(activeList.roomCode) }) {
-                                Icon(Icons.Rounded.ContentCopy, contentDescription = "Kodu kopyala")
+                                Icon(AppIcons.ContentCopy, contentDescription = "Kodu kopyala")
                             }
                         } else {
                             TextButton(onClick = { roomCode = FamilySyncManager.generateRoomCode() }) {
@@ -2027,7 +2094,7 @@ fun FamilyShareSheet(
                             },
                             modifier = Modifier.fillMaxWidth()
                         ) {
-                            Icon(Icons.Rounded.Campaign, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Icon(AppIcons.Campaign, contentDescription = null, modifier = Modifier.size(18.dp))
                             Spacer(Modifier.width(6.dp))
                             Text("Marketteyim, eksik var mı? (Bildir)")
                         }
@@ -2052,71 +2119,85 @@ fun FamilyShareSheet(
                         )
                     }
 
-                    // Device-specific 1-tap optimizer card (Honor 600, S21 FE, Xiaomi 13T, Redmi 9T)
-                    Surface(
-                        shape = RoundedCornerShape(12.dp),
-                        color = MaterialTheme.colorScheme.surface.copy(alpha = 0.75f),
-                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline)
-                    ) {
-                        Column(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(10.dp),
-                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                    // Device-specific 1-tap optimizer card: hides each button once enabled and disappears completely when done
+                    val showNotifBtn = !notifPermissionGranted
+                    val showBatteryBtn = batteryOptimized
+                    val oemCoveredByBattery = !batteryOptimized &&
+                        (deviceProfile.oem == OemFamily.SAMSUNG_ONE_UI || deviceProfile.oem == OemFamily.NOTHING_OS)
+                    val showOemBtn = deviceProfile.autoStartLabel != null &&
+                        !settings.oemBackgroundSetupDone &&
+                        !oemCoveredByBattery
+
+                    if (showNotifBtn || showBatteryBtn || showOemBtn) {
+                        Surface(
+                            shape = RoundedCornerShape(12.dp),
+                            color = MaterialTheme.colorScheme.surface.copy(alpha = 0.75f),
+                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline)
                         ) {
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                Icon(
-                                    Icons.Rounded.PhoneAndroid,
-                                    contentDescription = null,
-                                    tint = MaterialTheme.colorScheme.primary,
-                                    modifier = Modifier.size(16.dp)
-                                )
-                                Spacer(Modifier.width(6.dp))
-                                Text(
-                                    text = "Cihaz Optimizasyonu: ${deviceProfile.displayName}",
-                                    fontSize = 12.sp,
-                                    fontWeight = FontWeight.Bold
-                                )
-                            }
-                            Text(
-                                text = deviceProfile.optimizationHint,
-                                fontSize = 11.sp,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(10.dp),
+                                verticalArrangement = Arrangement.spacedBy(8.dp)
                             ) {
-                                if (!notifPermissionGranted) {
-                                    Button(
-                                        onClick = onRequestNotifPermission,
-                                        modifier = Modifier.weight(1f),
-                                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 6.dp)
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    Icon(
+                                        AppIcons.PhoneAndroid,
+                                        contentDescription = null,
+                                        tint = MaterialTheme.colorScheme.primary,
+                                        modifier = Modifier.size(16.dp)
+                                    )
+                                    Spacer(Modifier.width(6.dp))
+                                    Text(
+                                        text = "Cihaz Optimizasyonu: ${deviceProfile.displayName}",
+                                        fontSize = 12.sp,
+                                        fontWeight = FontWeight.Bold
+                                    )
+                                }
+                                Text(
+                                    text = deviceProfile.optimizationHint,
+                                    fontSize = 11.sp,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                                if (showNotifBtn || showBatteryBtn) {
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.spacedBy(6.dp)
                                     ) {
-                                        Icon(Icons.Rounded.NotificationsActive, contentDescription = null, modifier = Modifier.size(15.dp))
-                                        Spacer(Modifier.width(4.dp))
-                                        Text("Bildirim İzni", fontSize = 11.sp)
+                                        if (showNotifBtn) {
+                                            Button(
+                                                onClick = onRequestNotifPermission,
+                                                modifier = Modifier.weight(1f),
+                                                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 6.dp)
+                                            ) {
+                                                Icon(AppIcons.NotificationsActive, contentDescription = null, modifier = Modifier.size(15.dp))
+                                                Spacer(Modifier.width(4.dp))
+                                                Text("Bildirim İzni", fontSize = 11.sp)
+                                            }
+                                        }
+                                        if (showBatteryBtn) {
+                                            OutlinedButton(
+                                                onClick = onRequestIgnoreBatteryOpt,
+                                                modifier = Modifier.weight(1f),
+                                                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 6.dp)
+                                            ) {
+                                                Icon(AppIcons.BatteryChargingFull, contentDescription = null, modifier = Modifier.size(15.dp))
+                                                Spacer(Modifier.width(4.dp))
+                                                Text("Pil Kısıtı", fontSize = 11.sp)
+                                            }
+                                        }
                                     }
                                 }
-                                if (batteryOptimized) {
-                                    OutlinedButton(
-                                        onClick = onRequestIgnoreBatteryOpt,
-                                        modifier = Modifier.weight(1f),
-                                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 6.dp)
-                                    ) {
-                                        Icon(Icons.Rounded.BatteryChargingFull, contentDescription = null, modifier = Modifier.size(15.dp))
-                                        Spacer(Modifier.width(4.dp))
-                                        Text("Pil Kısıtı", fontSize = 11.sp)
+                                if (showOemBtn) {
+                                    deviceProfile.autoStartLabel?.let { oemBtnLabel ->
+                                        OutlinedButton(
+                                            onClick = onOpenOemAutoStart,
+                                            modifier = Modifier.fillMaxWidth(),
+                                            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp)
+                                        ) {
+                                            Text(oemBtnLabel, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                                        }
                                     }
-                                }
-                            }
-                            deviceProfile.autoStartLabel?.let { oemBtnLabel ->
-                                OutlinedButton(
-                                    onClick = onOpenOemAutoStart,
-                                    modifier = Modifier.fillMaxWidth(),
-                                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp)
-                                ) {
-                                    Text(oemBtnLabel, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
                                 }
                             }
                         }
@@ -2210,7 +2291,7 @@ fun FamilyShareSheet(
                             },
                             modifier = Modifier.weight(1f)
                         ) {
-                            Icon(Icons.Rounded.PhotoCamera, contentDescription = null, modifier = Modifier.size(17.dp))
+                            Icon(AppIcons.PhotoCamera, contentDescription = null, modifier = Modifier.size(17.dp))
                             Spacer(Modifier.width(5.dp))
                             Text("Tüm Liste")
                         }
@@ -2229,7 +2310,7 @@ fun FamilyShareSheet(
                             },
                             contentPadding = PaddingValues(horizontal = 10.dp)
                         ) {
-                            Icon(Icons.Rounded.Download, contentDescription = "Galeriye kaydet", modifier = Modifier.size(18.dp))
+                            Icon(AppIcons.Download, contentDescription = "Galeriye kaydet", modifier = Modifier.size(18.dp))
                         }
                     }
                 }
@@ -2273,7 +2354,7 @@ fun FamilyShareSheet(
                             },
                             modifier = Modifier.weight(1f)
                         ) {
-                            Icon(Icons.Rounded.ContentPaste, contentDescription = null, modifier = Modifier.size(17.dp))
+                            Icon(AppIcons.ContentPaste, contentDescription = null, modifier = Modifier.size(17.dp))
                             Spacer(Modifier.width(5.dp))
                             Text("Panodan Al & Birleştir")
                         }

@@ -253,7 +253,9 @@ class ShoppingStorage(private val context: Context) {
             memberName = prefs.getString(KEY_MEMBER_NAME, "") ?: "",
             firebaseUrl = prefs.getString(KEY_FIREBASE_URL, "") ?: "",
             activeListId = prefs.getString(KEY_ACTIVE_LIST_ID, "") ?: "",
-            backgroundSyncEnabled = prefs.getBoolean(KEY_BG_SYNC_ENABLED, true)
+            backgroundSyncEnabled = prefs.getBoolean(KEY_BG_SYNC_ENABLED, true),
+            paletteId = prefs.getString(KEY_PALETTE_ID, "teal") ?: "teal",
+            oemBackgroundSetupDone = prefs.getBoolean(KEY_OEM_BG_DONE, false)
         )
     }
 
@@ -264,6 +266,8 @@ class ShoppingStorage(private val context: Context) {
             putString(KEY_FIREBASE_URL, settings.firebaseUrl)
             putString(KEY_ACTIVE_LIST_ID, settings.activeListId)
             putBoolean(KEY_BG_SYNC_ENABLED, settings.backgroundSyncEnabled)
+            putString(KEY_PALETTE_ID, settings.paletteId)
+            putBoolean(KEY_OEM_BG_DONE, settings.oemBackgroundSetupDone)
             apply()
         }
     }
@@ -414,6 +418,8 @@ class ShoppingStorage(private val context: Context) {
         private const val KEY_FIREBASE_URL = "firebase_url"
         private const val KEY_ACTIVE_LIST_ID = "active_list_id"
         private const val KEY_BG_SYNC_ENABLED = "bg_sync_enabled"
+        private const val KEY_PALETTE_ID = "palette_id_v34"
+        private const val KEY_OEM_BG_DONE = "oem_bg_setup_done_v35"
         private const val KEY_DEVICE_ID = "device_id_v31"
         private const val KEY_SEEN_EVENTS = "seen_events_v31"
         private const val TOMBSTONE_TTL_MS = 30L * 24L * 60L * 60L * 1000L

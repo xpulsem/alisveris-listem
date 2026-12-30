@@ -121,7 +121,9 @@ data class AppSettings(
     val memberName: String = "",
     val firebaseUrl: String = "",
     val activeListId: String = "",
-    val backgroundSyncEnabled: Boolean = true
+    val backgroundSyncEnabled: Boolean = true,
+    val paletteId: String = "teal",
+    val oemBackgroundSetupDone: Boolean = false
 )
 
 @Immutable

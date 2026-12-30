@@ -13,6 +13,7 @@ enum class OemFamily {
     XIAOMI_HYPER_MIUI,
     HONOR_MAGIC_OS,
     SAMSUNG_ONE_UI,
+    NOTHING_OS,
     GENERIC
 }
 
@@ -31,7 +32,6 @@ object DeviceOptimizer {
         if (am.isLowRamDevice) return true
         val memInfo = ActivityManager.MemoryInfo()
         am.getMemoryInfo(memInfo)
-        // Redmi 9T (4 GB RAM) reports ~3.6–4.0 GB totalMem; keep memory limits lean under 4.6 GB
         return memInfo.totalMem in 1L..4_600_000_000L
     }
 
@@ -42,28 +42,33 @@ object DeviceOptimizer {
         val lowRam = isLowRamTier(context)
 
         val oem = when {
-            "xiaomi" in mfg || "redmi" in mfg || "poco" in mfg || "redmi" in brand || "xiaomi" in brand -> OemFamily.XIAOMI_HYPER_MIUI
+            "nothing" in mfg || "nothing" in brand || model.equals("A063", ignoreCase = true) -> OemFamily.NOTHING_OS
+            "xiaomi" in mfg || "redmi" in mfg || "poco" in mfg || "xiaomi" in brand -> OemFamily.XIAOMI_HYPER_MIUI
             "honor" in mfg || "honor" in brand || "huawei" in mfg -> OemFamily.HONOR_MAGIC_OS
             "samsung" in mfg || "samsung" in brand -> OemFamily.SAMSUNG_ONE_UI
             else -> OemFamily.GENERIC
         }
 
         val niceName = when {
+            model.equals("A063", ignoreCase = true) -> "Nothing Phone (1)"
             model.lowercase(Locale.US).startsWith(mfg) -> model
             else -> "${Build.MANUFACTURER.replaceFirstChar { it.uppercase(Locale.US) }} $model"
         }
 
         return when (oem) {
+            OemFamily.NOTHING_OS -> DeviceProfile(
+                displayName = niceName,
+                oem = oem,
+                isLowRamTier = lowRam,
+                autoStartLabel = "Pil Kullanımı (Nothing OS)",
+                optimizationHint = "Nothing OS için Uygulama Pil Kullanımı'nı 'Sınırsız' yapın; böylece 120 Hz akıcılıkla 7/24 aile bildirimleri gecikmeden gelir."
+            )
             OemFamily.XIAOMI_HYPER_MIUI -> DeviceProfile(
                 displayName = niceName,
                 oem = oem,
                 isLowRamTier = lowRam,
-                autoStartLabel = "Otomatik Başlatma (MIUI/HyperOS)",
-                optimizationHint = if (lowRam) {
-                    "MIUI / 4 GB RAM modu aktif: 7/24 bildirim için Otomatik Başlatma'yı açın ve Pil Tasarrufu'nu 'Kısıtlama Yok' yapın."
-                } else {
-                    "HyperOS / MIUI optimizasyonu: 7/24 bildirim için Otomatik Başlatma'yı açın ve Pil Tasarrufu'nu 'Kısıtlama Yok' seçin."
-                }
+                autoStartLabel = "Otomatik Başlatma (HyperOS)",
+                optimizationHint = "Xiaomi HyperOS için Otomatik Başlatma'yı açın ve Pil Tasarrufu'nu 'Kısıtlama Yok' seçin."
             )
             OemFamily.HONOR_MAGIC_OS -> DeviceProfile(
                 displayName = niceName,
@@ -90,8 +95,8 @@ object DeviceOptimizer {
     }
 
     /**
-     * Opens the exact OEM Autostart / App Launch / Battery settings screen for
-     * Xiaomi 13T (HyperOS), Redmi 9T (MIUI), Honor 600 (MagicOS), and Galaxy S21 FE (One UI).
+     * Opens the exact OEM background / battery screen for
+     * Honor 600 (MagicOS), Galaxy S21 FE (One UI), Xiaomi 13T (HyperOS), and Nothing Phone (1) (Nothing OS).
      */
     fun openOemBackgroundSettings(context: Context): Boolean {
         val profile = detect(context)
@@ -110,12 +115,7 @@ object DeviceOptimizer {
                 Intent().setComponent(ComponentName("com.hihonor.systemmanager", "com.hihonor.systemmanager.optimize.process.ProtectActivity")),
                 Intent().setComponent(ComponentName("com.huawei.systemmanager", "com.huawei.systemmanager.optimize.process.ProtectActivity"))
             )
-            OemFamily.SAMSUNG_ONE_UI -> listOf(
-                Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS).apply {
-                    data = Uri.parse("package:${context.packageName}")
-                }
-            )
-            OemFamily.GENERIC -> listOf(
+            OemFamily.NOTHING_OS, OemFamily.SAMSUNG_ONE_UI, OemFamily.GENERIC -> listOf(
                 Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS).apply {
                     data = Uri.parse("package:${context.packageName}")
                 }
@@ -131,7 +131,6 @@ object DeviceOptimizer {
             }
         }
 
-        // Universal fallback: App details page
         return try {
             val fallback = Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS).apply {
                 data = Uri.parse("package:${context.packageName}")

@@ -47,7 +47,7 @@ object RecipeOcrManager {
     )
 
     /**
-     * Scans 1 to 8 Instagram screenshots sequentially (low-RAM safe for Redmi 9T),
+     * Scans 1 to 8 Instagram screenshots sequentially,
      * deduplicates overlapping lines between screenshots, and returns a single combined recipe draft.
      */
     suspend fun extractDraftFromScreenshots(

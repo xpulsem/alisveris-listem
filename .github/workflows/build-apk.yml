@@ -1,0 +1,57 @@
+name: Build Android APK
+
+on:
+  push:
+    branches: [ main, master ]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Depoyu çek
+        uses: actions/checkout@v4
+
+      - name: Java 17 kur
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Gradle 8.9 kur
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.9'
+
+      - name: Android SDK lisanslarını onayla
+        run: yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses >/dev/null 2>&1 || true
+
+      - name: APK derle (Release)
+        run: gradle assembleRelease --no-daemon
+
+      - name: APK dosyasını hazırla
+        run: cp app/build/outputs/apk/release/app-release.apk AlisverisListem.apk
+
+      - name: Actions Artifact olarak yükle
+        uses: actions/upload-artifact@v4
+        with:
+          name: AlisverisListem-APK
+          path: AlisverisListem.apk
+          retention-days: 30
+
+      - name: Releases sekmesine doğrudan indirilebilir APK ekle
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          if gh release view latest >/dev/null 2>&1; then
+            gh release upload latest AlisverisListem.apk --clobber
+          else
+            gh release create latest AlisverisListem.apk \
+              --title "Alışveriş Listem APK (Son Sürüm)" \
+              --notes "GitHub Actions ile otomatik derlendi. Aşağıdaki AlisverisListem.apk dosyasına dokunup telefonuna kurabilirsin."
+          fi
